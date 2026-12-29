@@ -40,3 +40,7 @@ This is a sensitivity analysis for a selected sample. Omissions can inflate esti
 
 ## Next milestone
 Audit campuses and adjacent counties, then construct a directed road travel-time matrix from block origins to hospital entrances. Validate unreachable routes, snapping distances, and samples crossing Lewisville Lake before reporting minute-based results. Keep straight-line proximity as a comparison.
+
+## Optional PostGIS analysis
+
+See [the database guide](db/README.md) for local Docker setup, spatial SQL, scenario validation and tract-level reports.
