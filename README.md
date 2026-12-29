@@ -1,9 +1,11 @@
 # AccessAtlas | Denton County pilot
 
-Which single hospital removal would put the most residents beyond a given straight-line radius? This browser-based GIS prototype lets you compare 19 selected sites and four radii. No credentials, runtime network requests or server database are required.
+Which single hospital removal would put the most residents beyond a given straight-line radius? This browser-based GIS prototype lets you compare 19 selected sites and four radii. The county view and the analysis work offline. Optional street and satellite imagery require an internet connection.
+
+[Public demo](https://himalgtm.github.io/access-atlas/) · The demo follows the main branch.
 
 ## Run on Windows
-Extract the folder to H:\GIS_Projects\access-atlas. Use Node.js 24 and PowerShell in that directory.
+Use Node.js 24 or 22.14 and PowerShell in the directory containing package.json.
 
 ```powershell
 npm.cmd ci
@@ -13,18 +15,17 @@ npm.cmd run dev
 
 Open the localhost URL printed by Vite. For a portable offline copy run `npm.cmd run build` and open dist/index.html. The checked-in src/data.json is enough to run the app.
 
-## Publish
-Create an empty GitHub repository named access-atlas. Enable GitHub Pages with GitHub Actions as its source in Settings → Pages. With Git installed and your account signed in, substitute your username below.
+## Explore the map
+Search the ten labeled places or 19 hospital records. Select a marker to see its potential impact. Choose **Simulate closure** to update the coverage percentage. **Reset** restores all hospitals. The menu also exposes overlapping sites. Use **Layers** to hide blocks or hospitals and inspect the basemap. With WebGL disabled, a simplified SVG map retains the sidebar simulation and CSV export.
 
-```powershell
-git init -b main
-git add .
-git commit -m "Build Denton County hospital proximity and closure pilot"
-git remote add origin https://github.com/YOUR_USERNAME/access-atlas.git
-git push -u origin main
-```
+MapLibre GL JS displays WGS84 coordinates converted by Proj4 from the original projected geometry. Analysis stays in the original coordinate system. Tests check site positions against the crosswalk and compare all 76 closure scenarios with direct recomputation.
 
-Check the Actions deployment URL after the tests and build pass. If Pages settings become available only after pushing, enable them then rerun the workflow. Verify the site in a private browser before sharing.
+- Streets use [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Observe the [tile policy](https://operations.osmfoundation.org/policies/tiles/). Use a hosted URL or localhost for this layer.
+- Satellite uses [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2020). This educational demo uses the [non-commercial viewing terms](https://cloudless.eox.at/documentation/license). Refer to the provider before commercial use.
+- Optional tiles disclose the viewport to their provider. They are for orientation only and do not affect calculations. If unavailable, switch to County.
+
+## Deployment
+GitHub Actions installs locked dependencies, runs the tests and builds the single-file app on pushes to main. Review feature branches locally before merging. GitHub Pages must use GitHub Actions as its source.
 
 ## Data and reproducibility
 - [Census TIGER/Line 2024](https://www2.census.gov/geo/tiger/TIGER2024/) supplies Texas 2020 blocks, Denton County primary and secondary roads, and water polygons. County FIPS 48121. All 9,555 populated blocks contribute their POP20 counts at internal points. Geometry simplification is for display only.
