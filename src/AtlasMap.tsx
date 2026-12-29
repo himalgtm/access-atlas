@@ -1,3 +1,4 @@
+import { local, localCount, type Candidate } from "./siting.ts";
 import { type Analysis, titles, indicators, label, palette } from "./equity.ts";
 import type * as GeoJSON from "geojson";
 import { useEffect, useRef, useState } from "react";
@@ -26,6 +27,7 @@ const choices: Array<(typeof places)[number] | (typeof sites)[number]> = [
 const coords = data.blocks.map(([x, y]) => lngLat(+x, +y));
 type Results = ReturnType<typeof simulate>["results"];
 type Props = {
+  candidate?: Candidate;
   analysis: Analysis | null;
   results: Results;
   closed: string;
@@ -171,6 +173,7 @@ function fit(map: GLMap, duration = 550) {
   );
 }
 export default function AtlasMap({
+  candidate,
   analysis,
   results,
   closed,
@@ -190,6 +193,7 @@ export default function AtlasMap({
   const [visible, show] = useState({
     blocks: true,
     hospitals: true,
+    nearby: false,
     labels: true,
     boundary: true,
   });
@@ -213,6 +217,63 @@ export default function AtlasMap({
   const selected = sites.find((s) => s.id === inspect);
   const marks = useRef<Marker[]>([]),
     labels = useRef<Marker[]>([]);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m) return;
+    open("");
+    inspectBlock(null);
+    selectTract("");
+    if (!candidate) return;
+    const c = candidate;
+    const ring: GeoJSON.Position[] = Array.from({ length: 65 }, (_, i) =>
+      lngLat(
+        c.x + 20 * radius * Math.cos((i * Math.PI) / 32),
+        c.y + 20 * radius * Math.sin((i * Math.PI) / 32),
+      ),
+    );
+    m.addSource("proposal", {
+      type: "geojson",
+      data: {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Polygon", coordinates: [ring] },
+      },
+    });
+    m.addLayer(
+      {
+        id: "catchment",
+        type: "fill",
+        source: "proposal",
+        paint: { "fill-color": "#8351ff", "fill-opacity": 0.09 },
+      },
+      "blocks",
+    );
+    m.addLayer({
+      id: "perimeter",
+      type: "line",
+      source: "proposal",
+      paint: {
+        "line-color": "#793dea",
+        "line-width": 2,
+        "line-dasharray": [3, 2],
+      },
+    });
+    const el = document.createElement("div");
+    el.className = "proposal";
+    el.textContent = "Proposed · " + c.tract;
+    const pin = new Marker({ element: el, anchor: "bottom" })
+      .setLngLat(c.coord)
+      .addTo(m);
+    fit(m, 350);
+    return () => {
+      pin.remove();
+      if (map.current === m && m.getStyle()) {
+        m.removeLayer("perimeter");
+        m.removeLayer("catchment");
+        m.removeSource("proposal");
+      }
+    };
+  }, [ready, candidate, radius]);
   const matches = choices.filter((s) =>
     (s.name + ("city" in s ? " " + s.city : ""))
       .toLowerCase()
@@ -227,7 +288,7 @@ export default function AtlasMap({
     map.current?.flyTo({
       offset: map.current.getContainer().clientWidth < 500 ? [0, 45] : [0, 0],
       center: s.point,
-      zoom: "id" in s ? 13 : 11.5,
+      zoom: "id" in s ? 14 : 11.5,
       duration: 720,
     });
   }
@@ -290,15 +351,45 @@ export default function AtlasMap({
     });
     marks.current = sites.map((s) => {
       const el = document.createElement("button");
-      el.className = "hospital";
-      el.title = s.name;
-      el.setAttribute("aria-label", s.name);
+      el.className = "hospital" + (local(s) ? "" : " regional");
+      el.dataset.glyph = "H";
+      if (!local(s)) el.style.display = "none";
+      const caption =
+        s.name +
+        " · " +
+        s.city +
+        " · " +
+        (local(s) ? "Denton County" : "Outside county");
+      const label = document.createElement("span");
+      label.textContent = caption;
+      el.append(label);
+      el.setAttribute("aria-label", caption);
       el.onclick = (e) => {
         e.stopPropagation();
         focus(s);
       };
       return new Marker({ element: el }).setLngLat(s.point).addTo(m);
     });
+    const dense = sites
+      .map((s, i) => ({ s, i }))
+      .filter(({ s }) =>
+        sites.some(
+          (t) => t.id !== s.id && Math.hypot(s.x - t.x, s.y - t.y) < 6,
+        ),
+      );
+    function markGroup() {
+      for (const { i, s } of dense) {
+        const el = marks.current[i].getElement();
+        const grouped = m.getZoom() < 13.5;
+        el.classList.toggle("grouped", grouped);
+        el.querySelector("span")!.textContent = grouped
+          ? dense.map((t) => t.s.name).join(" · ") +
+            " — Zoom in for individual sites"
+          : el.getAttribute("aria-label");
+      }
+    }
+    m.on("zoomend", markGroup);
+    markGroup();
     let narrow = host.current!.clientWidth < 500;
     const watch = new ResizeObserver(() => {
       m.resize();
@@ -381,6 +472,8 @@ export default function AtlasMap({
       contrast ? "#49e4c0" : "#008976",
       1,
       contrast ? "#ffbc5a" : "#df8a25",
+      3,
+      "#893af1",
       contrast ? "#ff577d" : "#e6335b",
     ]);
     for (const key of ["streets", "satellite"])
@@ -389,7 +482,13 @@ export default function AtlasMap({
       m.setLayoutProperty(key, "visibility", visible[key] ? "visible" : "none");
     marks.current.forEach((mark, i) => {
       const el = mark.getElement();
-      el.style.display = visible.hospitals ? "" : "none";
+      el.style.display =
+        (local(sites[i]) ? visible.hospitals : visible.nearby) ||
+        sites[i].id === inspect ||
+        sites[i].id === closed
+          ? ""
+          : "none";
+      el.dataset.glyph = sites[i].id === closed ? "×" : "H";
       el.classList.toggle("excluded", sites[i].id === closed);
       el.classList.toggle("chosen", sites[i].id === inspect);
     });
@@ -457,6 +556,9 @@ export default function AtlasMap({
                     onClick={() => focus(s)}
                   >
                     {s.name}
+                    {"id" in s
+                      ? " · " + s.city + (local(s) ? "" : " · Outside county")
+                      : ""}
                   </button>
                 ))
               ) : (
@@ -505,19 +607,41 @@ export default function AtlasMap({
                 type="checkbox"
                 checked={v}
                 disabled={id === "labels" && base === "streets"}
-                onChange={() => show({ ...visible, [id]: !v })}
+                onChange={() => {
+                  show({ ...visible, [id]: !v });
+                  open("");
+                  const m = map.current;
+                  if (m && id === "nearby") {
+                    if (v) fit(m);
+                    else
+                      m.fitBounds(
+                        [
+                          [-97.41, 32.87],
+                          [-96.73, 33.68],
+                        ],
+                        {
+                          padding: { top: 80, left: 24, right: 28, bottom: 90 },
+                          duration: 550,
+                        },
+                      );
+                  }
+                }}
               />
               {
                 [
                   analysis ? "Blocks outside limit" : "Census blocks",
-                  "Hospitals",
+                  "Denton County hospitals (" + localCount + ")",
+                  "Nearby hospitals (" + (19 - localCount) + ")",
                   "City labels",
                   "County boundary",
                 ][i]
               }
             </label>
           ))}
-          <p>Streets and satellite require internet.</p>
+          <p>
+            All 19 sites count toward baseline access. Outside hospitals use
+            outlined H markers. Streets and satellite require internet.
+          </p>
         </div>
       )}
       <div className="zoom glass">
@@ -592,11 +716,20 @@ export default function AtlasMap({
             <b>Block {detail.id}</b>
             <p>
               {detail.pop.toLocaleString("en-US")} residents ·{" "}
-              {["Within limit", "Outside limit", "Lost coverage"][detail.state]}
+              {
+                [
+                  "Within limit",
+                  "Outside limit",
+                  "Lost coverage",
+                  "Newly covered",
+                ][detail.state]
+              }
             </p>
             <p>
-              {unit === "min" ? "Quickest modeled trip" : "Nearest site"} ·{" "}
-              {detail.nearest.cost.toFixed(2)} {unit}
+              {unit === "min"
+                ? "Quickest modeled trip"
+                : "Nearest existing site"}{" "}
+              · {detail.nearest.cost.toFixed(2)} {unit}
             </p>
             <b>{sites.find((s) => s.id === detail.nearest.id)?.name}</b>
             {closed === detail.first.id && (
@@ -619,23 +752,27 @@ export default function AtlasMap({
           </button>
           <b>{selected.name}</b>
           <p>
-            {selected.city} · CMS {selected.id}
+            {selected.city} ·{" "}
+            {local(selected) ? "Denton County" : "Outside Denton County"} · CMS{" "}
+            {selected.id}
           </p>
           <p>
             {(impact[selected.id] || 0).toLocaleString("en-US")} residents
             depend on this site alone within {radius} {unit}.
           </p>
-          <button
-            className="dark"
-            onClick={() => {
-              change(selected.id === closed ? "" : selected.id);
-              selectTract("");
-              inspectBlock(null);
-              open("");
-            }}
-          >
-            {selected.id === closed ? "Restore hospital" : "Simulate closure"}
-          </button>
+          {!candidate && (
+            <button
+              className="dark"
+              onClick={() => {
+                change(selected.id === closed ? "" : selected.id);
+                selectTract("");
+                inspectBlock(null);
+                open("");
+              }}
+            >
+              {selected.id === closed ? "Restore hospital" : "Simulate closure"}
+            </button>
+          )}
         </div>
       )}
       {error && base !== "county" && (
@@ -678,6 +815,7 @@ export default function AtlasMap({
           </span>
           <span>Outside</span>
           {closed && <span>Lost coverage</span>}
+          {candidate && <span className="new8">New access</span>}
         </div>
       )}
       <div className="credit">

@@ -1,3 +1,4 @@
+import { rank, siteCSV, local, localCount, type Candidate } from "./siting.ts";
 import { analyze, tractCSV, type Metric } from "./equity.ts";
 import { EquityPanel } from "./EquityPanel.tsx";
 import atlasLogo from "./atlas.svg?inline";
@@ -11,20 +12,24 @@ import { prepare, simulate } from "./model.ts";
 import "./style.css";
 const rows = prepare(data.blocks, data.sites);
 const fmt = (v: number) => v.toLocaleString("en-US");
-const colors = ["#008978", "#d98925", "#e33760"];
+const colors = ["#008978", "#d98925", "#e33760", "#7c3aed"];
 function App() {
   const [equity, view] = useState(false);
   const [metric, choose] = useState<Metric>("senior");
   const [dark, theme] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const [drive, setDrive] = useState(true);
+  const [planning, plan] = useState(false);
+  const [pick, pickSite] = useState(0);
+  const [timeMode, setDrive] = useState(true);
+  const drive = !planning && timeMode;
   const [minutes, setMinutes] = useState(15);
   const [miles, setMiles] = useState(5);
   const radius = drive ? minutes : miles,
     setRadius = drive ? setMinutes : setMiles;
   const unit = drive ? "min" : "mi";
-  const [closed, setClosed] = useState(""),
+  const [closure, setClosed] = useState(""),
     dialog = React.useRef<HTMLDialogElement>(null);
+  const closed = planning ? "" : closure;
   const { total, base, lost, impact, results } = useMemo(
     () => simulate(drive ? timeRows : rows, radius, closed),
     [drive, radius, closed],
@@ -33,49 +38,73 @@ function App() {
     () => (equity ? analyze(results, metric) : null),
     [equity, results, metric],
   );
+  const ranked = useMemo(
+    () => (planning ? rank(results, radius) : []),
+    [results, radius, planning],
+  );
+  const candidate = ranked[pick];
+  const mapped = useMemo(
+    () =>
+      candidate
+        ? results.map((r) =>
+            r.state === 1 &&
+            (r.x - candidate.x) ** 2 + (r.y - candidate.y) ** 2 <=
+              (20 * radius) ** 2
+              ? { ...r, state: 3 }
+              : r,
+          )
+        : results,
+    [candidate, results, radius],
+  );
   const paths = useMemo(() => {
     if (!fallback) return [];
-    const parts = ["", "", ""];
-    for (const r of results) parts[r.state] += "M" + r.x + " " + r.y + "h.01";
+    const parts = ["", "", "", ""];
+    for (const r of mapped) parts[r.state] += "M" + r.x + " " + r.y + "h.01";
     return parts;
-  }, [results, fallback]);
+  }, [mapped, fallback]);
   const sorted = [...data.sites].sort(
     (a, b) => (impact[b.id] || 0) - (impact[a.id] || 0),
   );
   const selected = sorted.find((s) => s.id === closed);
   function download() {
-    const csv = analysis
-      ? tractCSV(analysis, unit, radius, closed)
-      : [
-          `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
-            (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
-          ...results.map((r, i) =>
-            [
-              r.id,
-              r.pop,
-              radius,
-              closed,
-              r.first.id,
-              r.first.cost.toFixed(4),
-              r.nearest.id,
-              r.nearest.cost.toFixed(4),
-              ["inside", "outside", "lost"][r.state],
-              ...(drive
-                ? [
-                    snap[i],
-                    siteSnap[
-                      data.sites.findIndex((s) => s.id === r.nearest.id)
-                    ],
-                    roadDate,
-                  ]
-                : []),
-            ].join(","),
-          ),
-        ].join("\n");
+    const csv = planning
+      ? siteCSV(ranked, radius, base)
+      : analysis
+        ? tractCSV(analysis, unit, radius, closed)
+        : [
+            `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
+              (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
+            ...results.map((r, i) =>
+              [
+                r.id,
+                r.pop,
+                radius,
+                closed,
+                r.first.id,
+                r.first.cost.toFixed(4),
+                r.nearest.id,
+                r.nearest.cost.toFixed(4),
+                ["inside", "outside", "lost"][r.state],
+                ...(drive
+                  ? [
+                      snap[i],
+                      siteSnap[
+                        data.sites.findIndex((s) => s.id === r.nearest.id)
+                      ],
+                      roadDate,
+                    ]
+                  : []),
+              ].join(","),
+            ),
+          ].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download =
-      (analysis ? "Denton-tracts-" + metric + "-" : "Denton-") +
+      (planning
+        ? "Denton-sites-"
+        : analysis
+          ? "Denton-tracts-" + metric + "-"
+          : "Denton-") +
       radius +
       unit +
       "-" +
@@ -94,11 +123,32 @@ function App() {
           AccessAtlas
         </b>
         <nav aria-label="Analysis view">
-          <button aria-pressed={!equity} onClick={() => view(false)}>
+          <button
+            aria-pressed={!equity && !planning}
+            onClick={() => {
+              view(false);
+              plan(false);
+            }}
+          >
             Access
           </button>
-          <button aria-pressed={equity} onClick={() => view(true)}>
+          <button
+            aria-pressed={equity}
+            onClick={() => {
+              view(true);
+              plan(false);
+            }}
+          >
             Equity
+          </button>
+          <button
+            aria-pressed={planning}
+            onClick={() => {
+              view(false);
+              plan(true);
+            }}
+          >
+            Site finder
           </button>
         </nav>
         <button
@@ -123,53 +173,76 @@ function App() {
           <svg width="17" height="17" viewBox="0 0 20 20">
             <path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4" />
           </svg>
-          {equity ? "Tract CSV" : "Export CSV"}
+          {planning ? "Site CSV" : equity ? "Tract CSV" : "Export CSV"}
         </button>
       </header>
       <main>
         <aside>
           <small>North Texas</small>
           <h1>Denton County</h1>
-          <div className="tabs method" aria-label="Access measure" role="group">
-            <div
-              style={{
-                transform: drive ? "translateX(0)" : "translateX(100%)",
-              }}
-            />
-            <button aria-pressed={drive} onClick={() => setDrive(true)}>
-              Drive time
-            </button>
-            <button aria-pressed={!drive} onClick={() => setDrive(false)}>
-              Straight line
-            </button>
-          </div>
-          {analysis ? (
-            <EquityPanel
-              analysis={analysis}
-              choose={choose}
-              limit={radius + " " + unit}
-            />
+          {planning ? (
+            <>
+              <small style={{ display: "block", marginBottom: 12 }}>
+                One proposed hospital · All 19 sites open
+              </small>
+              <section aria-live="polite">
+                <div className="heading">
+                  Additional residents within {radius} mi
+                </div>
+                <strong>+{fmt(candidate.gain)}</strong>
+                <p>
+                  {fmt(base)} → {fmt(base + candidate.gain)} covered
+                </p>
+              </section>
+            </>
           ) : (
-            <section aria-live="polite">
-              <div className="heading">
-                Residents within {radius} {unit}
+            <>
+              <div
+                className="tabs method"
+                aria-label="Access measure"
+                role="group"
+              >
+                <div
+                  style={{
+                    transform: drive ? "translateX(0)" : "translateX(100%)",
+                  }}
+                />
+                <button aria-pressed={drive} onClick={() => setDrive(true)}>
+                  Drive time
+                </button>
+                <button aria-pressed={!drive} onClick={() => setDrive(false)}>
+                  Straight line
+                </button>
               </div>
-              <strong>
-                {pct >= 99.95 && pct < 100
-                  ? pct.toFixed(2) === "100.00"
-                    ? ">99.99"
-                    : pct.toFixed(2)
-                  : pct.toFixed(1)}
-                <sup>%</sup>
-              </strong>
-              <div className="bar">
-                <div style={{ width: pct + "%" }} />
-                <div style={{ width: (lost * 100) / total + "%" }} />
-              </div>
-              <p>
-                {fmt(base - lost)} of {fmt(total)} residents
-              </p>
-            </section>
+              {analysis ? (
+                <EquityPanel
+                  analysis={analysis}
+                  choose={choose}
+                  limit={radius + " " + unit}
+                />
+              ) : (
+                <section aria-live="polite">
+                  <div className="heading">
+                    Residents within {radius} {unit}
+                  </div>
+                  <strong>
+                    {pct >= 99.95 && pct < 100
+                      ? pct.toFixed(2) === "100.00"
+                        ? ">99.99"
+                        : pct.toFixed(2)
+                      : pct.toFixed(1)}
+                    <sup>%</sup>
+                  </strong>
+                  <div className="bar">
+                    <div style={{ width: pct + "%" }} />
+                    <div style={{ width: (lost * 100) / total + "%" }} />
+                  </div>
+                  <p>
+                    {fmt(base - lost)} of {fmt(total)} residents
+                  </p>
+                </section>
+              )}
+            </>
           )}
           <h3>{drive ? "Estimated drive time" : "Straight-line radius"}</h3>
           <div className="tabs">
@@ -182,75 +255,130 @@ function App() {
               <button
                 key={n}
                 aria-pressed={radius === n}
-                onClick={() => setRadius(n)}
+                onClick={() => {
+                  setRadius(n);
+                  pickSite(0);
+                }}
               >
                 {n} {unit}
               </button>
             ))}
           </div>
-          <div className="line">
-            <h3>Simulate a closure</h3>
-            {selected && <button onClick={() => setClosed("")}>Reset</button>}
-          </div>
-          <label className="select">
-            {selected ? selected.name : "Choose a hospital"}
-            <select
-              aria-label="Hospital to exclude"
-              value={closed}
-              onChange={(e) => setClosed(e.target.value)}
-            >
-              <option value="">All 19 sites included</option>
-              {sorted.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · {s.city}
-                </option>
+          {planning ? (
+            <>
+              <h3>Top sites by added coverage</h3>
+              {ranked.slice(0, 5).map((c, i) => (
+                <button
+                  className="row option8"
+                  key={c.id}
+                  aria-pressed={i === pick}
+                  onClick={() => pickSite(i)}
+                >
+                  <span>
+                    {i + 1}. Near {c.city} · {c.tract}
+                  </span>
+                  <b>+{fmt(c.gain)}</b>
+                </button>
               ))}
-            </select>
-          </label>
-          {selected ? (
-            <div className="notice" aria-live="polite">
-              <b>{fmt(lost)}</b> residents would lose coverage within {radius}{" "}
-              {unit}.
-            </div>
+              <p className="sourceNote">
+                Tract {candidate.tract} · {candidate.coord[1].toFixed(5)},{" "}
+                {candidate.coord[0].toFixed(5)}
+              </p>
+              <p>
+                Each row tests one site independently. Purple dots show
+                residents who would newly fall inside the radius.
+              </p>
+              <p className="sourceNote">
+                193 representative points, one per tract. City names are nearby
+                map labels. Straight-line distance only. Land suitability and
+                travel times for proposed sites are unknown.
+              </p>
+            </>
           ) : (
-            <p>
-              Select a hospital to see how many residents would fall outside the
-              selected limit.
-            </p>
+            <>
+              <div className="line">
+                <h3>Simulate a closure</h3>
+                {selected && (
+                  <button onClick={() => setClosed("")}>Reset</button>
+                )}
+              </div>
+              <label className="select">
+                {selected ? selected.name : "Choose a hospital"}
+                <select
+                  aria-label="Hospital to exclude"
+                  value={closed}
+                  onChange={(e) => setClosed(e.target.value)}
+                >
+                  <option value="">All 19 sites included</option>
+                  {sorted.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {s.city}
+                      {!local(s) ? " · Outside county" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selected ? (
+                <div className="notice" aria-live="polite">
+                  <b>{fmt(lost)}</b> residents would lose coverage within{" "}
+                  {radius} {unit}.
+                </div>
+              ) : (
+                <p>
+                  Select a hospital to see how many residents would fall outside
+                  the selected limit.
+                </p>
+              )}
+              {drive && (
+                <p className="sourceNote">
+                  OSRM ·{" "}
+                  <a href="https://www.openstreetmap.org/copyright">
+                    © OpenStreetMap contributors
+                  </a>
+                  <br />
+                  Modeled trips without live traffic
+                </p>
+              )}
+              <div className="line">
+                <h3>Largest potential losses</h3>
+                <span>Residents</span>
+              </div>
+              {sorted.slice(0, 3).map((s) => (
+                <button
+                  className="row"
+                  key={s.id}
+                  aria-pressed={s.id === closed}
+                  onClick={() => setClosed(s.id === closed ? "" : s.id)}
+                >
+                  <span>{s.name.replace("Presbyterian Hospital ", "")}</span>
+                  <b>{fmt(impact[s.id] || 0)}</b>
+                </button>
+              ))}
+            </>
           )}
-          {drive && (
-            <p className="sourceNote">
-              OSRM ·{" "}
-              <a href="https://www.openstreetmap.org/copyright">
-                © OpenStreetMap contributors
-              </a>
-              <br />
-              Modeled trips without live traffic
-            </p>
-          )}
-          <div className="line">
-            <h3>Largest potential losses</h3>
-            <span>Residents</span>
-          </div>
-          {sorted.slice(0, 3).map((s) => (
-            <button
-              className="row"
-              key={s.id}
-              aria-pressed={s.id === closed}
-              onClick={() => setClosed(s.id === closed ? "" : s.id)}
-            >
-              <span>{s.name.replace("Presbyterian Hospital ", "")}</span>
-              <b>{fmt(impact[s.id] || 0)}</b>
-            </button>
-          ))}
+          <p className="sourceNote">
+            <b>H · {localCount} in Denton County</b> · {19 - localCount} outside
+            <br />
+            All 19 count toward baseline access.{" "}
+            {fallback
+              ? "Only local sites are shown."
+              : "Show nearby hospitals in Layers."}
+          </p>
         </aside>
         {fallback ? (
-          <FallbackMap paths={paths} closed={closed} change={setClosed} />
+          <FallbackMap
+            candidate={candidate}
+            radius={radius}
+            paths={paths}
+            closed={closed}
+            change={setClosed}
+          />
         ) : (
           <AtlasMap
             analysis={analysis}
             dark={dark}
-            results={results}
+            candidate={candidate}
+            results={mapped}
             closed={closed}
             change={setClosed}
             radius={radius}
@@ -263,6 +391,19 @@ function App() {
       <dialog ref={dialog}>
         <button onClick={() => dialog.current?.close()}>Close</button>
         <h2>How coverage is measured</h2>
+        <p>
+          Only Denton County residents are counted. Hospitals on either side of
+          the boundary can serve them. Hiding markers never removes a hospital
+          from the model.
+        </p>
+        <p>
+          Site finder tests one populated block point per tract, nearest to its
+          population-weighted center within that tract. It ranks points by the
+          number of previously uncovered residents brought within the
+          straight-line radius, breaking ties by tract ID. Each scenario starts
+          with all hospitals open. Results are a screening tool, with no parcel,
+          capacity or road feasibility assessment.
+        </p>
         <p>
           Equity mode ranks 193 tracts by the selected 2020–24 American
           Community Survey estimate and splits them into four groups of 49, 48,
@@ -324,10 +465,14 @@ function App() {
   );
 }
 function FallbackMap({
+  candidate,
+  radius,
   paths,
   closed,
   change,
 }: {
+  candidate?: Candidate;
+  radius: number;
   paths: string[];
   closed: string;
   change: (s: string) => void;
@@ -450,7 +595,7 @@ function FallbackMap({
               </text>
             ))}
             {data.sites
-              .filter((s) => s.y >= 0 && s.y <= 630 && s.x < 680)
+              .filter(local)
               .sort((a, b) => Number(a.id === closed) - Number(b.id === closed))
               .map((s) => (
                 <g
@@ -471,7 +616,11 @@ function FallbackMap({
                     fill={s === selected ? colors[2] : "#173b50"}
                   />
                   <path
-                    d="M-5 0H5M0 -5V5"
+                    d={
+                      s === selected
+                        ? "M-5 0H5M0 -5V5"
+                        : "M-4 -5V5M4 -5V5M-4 0H4"
+                    }
                     strokeWidth="2.6"
                     strokeLinecap="round"
                     stroke="white"
@@ -479,6 +628,24 @@ function FallbackMap({
                   />
                 </g>
               ))}
+            {candidate && (
+              <g pointerEvents="none">
+                <circle
+                  cx={candidate.x}
+                  cy={candidate.y}
+                  r={20 * radius}
+                  stroke="#7c3aed"
+                  fill="#7c3aed12"
+                />
+                <circle
+                  cx={candidate.x}
+                  cy={candidate.y}
+                  r={9 / zoom}
+                  fill="#7c3aed"
+                  stroke="white"
+                />
+              </g>
+            )}
           </g>
           <g pointerEvents="none">
             <path
@@ -494,14 +661,24 @@ function FallbackMap({
         </svg>
       </div>
       <footer>
-        {["Within limit", "Outside", "Lost coverage"].map((v, i) => (
-          <span key={i}>
-            <em style={{ background: colors[i] }} />
-            {v}
-          </span>
-        ))}
+        {["Within limit", "Outside", "Lost coverage", "New access"].map(
+          (v, i) => (
+            <span
+              key={i}
+              style={{
+                display:
+                  (i === 3 && !candidate) || (i === 2 && !closed)
+                    ? "none"
+                    : undefined,
+              }}
+            >
+              <em style={{ background: colors[i] }} />
+              {v}
+            </span>
+          ),
+        )}
         <span>
-          <i>+</i>Hospital
+          <i>H</i>Hospital
         </span>
       </footer>
     </article>

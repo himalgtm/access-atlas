@@ -699,3 +699,7 @@ header nav button[aria-pressed="true"] {
     font-size: 10px;
   }
 }
+.shell .option8[aria-pressed="true"] {
+  background: #7750ef18;
+  color: var(--green);
+}

@@ -52,3 +52,11 @@ See [the database guide](db/README.md) for local Docker setup, spatial SQL, stra
 ## Equity view
 
 Compare access across 193 tracts by income, vehicle availability, age or disability. See [sources, interpretation and rebuild instructions](pipeline/EQUITY.md).
+
+## Hospital markers and Site finder
+
+The county boundary defines the population studied. The 19 sampled hospitals include 8 points within the displayed county polygon and 11 outside. The latter are hidden by default. Turn on Layers → Nearby hospitals to see the broader service area. Filled H markers indicate local sites, outlined H markers indicate nearby sites and a red × marks a simulated closure. Search and closure selection can reveal an individual site. Zoom in on the badge in Denton to separate three closely spaced sites. Marker visibility never changes the calculation. With the current matrix, 104,290 county residents have a modeled 15-minute option only outside the boundary.
+
+Site finder evaluates a discrete single-facility maximal covering problem. It starts from all 19 existing sites and counts additional residents within a straight-line radius of 3, 5, 10 or 15 miles. No closure is applied while using this view. Each of the 193 candidates is the populated block point within its tract and the mapped county nearest the tract's population-weighted center. Block GEOID breaks distance ties. For each candidate, sum the 2020 population of blocks beyond the baseline radius and inside or on the proposed circle. Rank by that gain and then by tract GEOID. The top five are interactive and Site CSV contains all 193 alternatives with WGS84 coordinates. Place labels indicate the nearest named map label, which may be in a different municipality.
+
+These points are for exploratory screening. A block point may be unsuitable or unavailable for development. Drive-time analysis would require routing to each new destination. Results exclude parcel constraints, capacity and construction costs. Do not add the gains of different alternatives as the populations may overlap.
