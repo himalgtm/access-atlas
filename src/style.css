@@ -560,3 +560,17 @@ dialog a {
     margin-bottom: 8px;
   }
 }
+.atlasLogo {
+  width: 36px;
+  height: 36px;
+  display: block;
+}
+.night .atlasLogo {
+  filter: brightness(1.5);
+}
+@media (max-width: 840px) {
+  .atlasLogo {
+    width: 27px;
+    height: 27px;
+  }
+}

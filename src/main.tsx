@@ -1,3 +1,4 @@
+import atlasLogo from "./atlas.svg?inline";
 import { timeRows, snap, siteSnap, roadDate } from "./travel.ts";
 import AtlasMap from "./AtlasMap";
 import license from "./Inter-LICENSE.txt?raw";
@@ -72,7 +73,8 @@ function App() {
     <div className={dark ? "shell night" : "shell"}>
       <header>
         <b>
-          <i>+</i>AccessAtlas
+          <img className="atlasLogo" alt="" src={atlasLogo} />
+          AccessAtlas
         </b>
         <span>Hospital access</span>
         <button
@@ -122,7 +124,11 @@ function App() {
               Residents within {radius} {unit}
             </div>
             <strong>
-              {pct > 99.95 && pct < 100 ? "<100" : pct.toFixed(1)}
+              {pct >= 99.95 && pct < 100
+                ? pct.toFixed(2) === "100.00"
+                  ? ">99.99"
+                  : pct.toFixed(2)
+                : pct.toFixed(1)}
               <sup>%</sup>
             </strong>
             <div className="bar">
