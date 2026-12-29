@@ -1,4 +1,8 @@
-# AccessAtlas | Denton County pilot
+# AccessAtlas | North Texas hospital access
+
+Open **Region** or load the app with `#region` to compare straight-line hospital coverage across Collin, Dallas, Denton and Tarrant counties. Select a county for a closer view, choose a tract to inspect, or simulate one closure. Use **Tract CSV** for the active geography. [Read the regional methods and limitations](pipeline/REGION.md).
+
+## Denton County pilot
 
 Which hospital closure would push the most residents beyond a 15-minute drive? AccessAtlas uses a local matrix of 181,545 OSRM travel times for 9,555 populated census blocks and 19 selected hospitals. Compare a single-site closure at 10, 15, 30 or 45 minutes with the original straight-line model. Click a block dot to inspect its estimate. The county view and the analysis work offline. Optional street and satellite imagery require an internet connection.
 

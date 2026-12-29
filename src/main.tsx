@@ -1,3 +1,5 @@
+import Region from "./Region";
+import { compare, regionalCsv } from "./regional.ts";
 import { rank, siteCSV, local, localCount, type Candidate } from "./siting.ts";
 import { analyze, tractCSV, type Metric } from "./equity.ts";
 import { EquityPanel } from "./EquityPanel.tsx";
@@ -14,6 +16,14 @@ const rows = prepare(data.blocks, data.sites);
 const fmt = (v: number) => v.toLocaleString("en-US");
 const colors = ["#008978", "#d98925", "#e33760", "#7c3aed"];
 function App() {
+  const [regional, showRegion] = useState(location.hash === "#region");
+  const [index, radiusIndex] = useState(1);
+  const [county, focus] = useState("");
+  const [excluded, exclude] = useState("");
+  const comparison = useMemo(
+    () => compare(index, excluded, county),
+    [index, excluded, county],
+  );
   const [equity, view] = useState(false);
   const [metric, choose] = useState<Metric>("senior");
   const [dark, theme] = useState(false);
@@ -67,49 +77,58 @@ function App() {
   );
   const selected = sorted.find((s) => s.id === closed);
   function download() {
-    const csv = planning
-      ? siteCSV(ranked, radius, base)
-      : analysis
-        ? tractCSV(analysis, unit, radius, closed)
-        : [
-            `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
-              (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
-            ...results.map((r, i) =>
-              [
-                r.id,
-                r.pop,
-                radius,
-                closed,
-                r.first.id,
-                r.first.cost.toFixed(4),
-                r.nearest.id,
-                r.nearest.cost.toFixed(4),
-                ["inside", "outside", "lost"][r.state],
-                ...(drive
-                  ? [
-                      snap[i],
-                      siteSnap[
-                        data.sites.findIndex((s) => s.id === r.nearest.id)
-                      ],
-                      roadDate,
-                    ]
-                  : []),
-              ].join(","),
-            ),
-          ].join("\n");
+    const csv = regional
+      ? regionalCsv(comparison)
+      : planning
+        ? siteCSV(ranked, radius, base)
+        : analysis
+          ? tractCSV(analysis, unit, radius, closed)
+          : [
+              `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
+                (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
+              ...results.map((r, i) =>
+                [
+                  r.id,
+                  r.pop,
+                  radius,
+                  closed,
+                  r.first.id,
+                  r.first.cost.toFixed(4),
+                  r.nearest.id,
+                  r.nearest.cost.toFixed(4),
+                  ["inside", "outside", "lost"][r.state],
+                  ...(drive
+                    ? [
+                        snap[i],
+                        siteSnap[
+                          data.sites.findIndex((s) => s.id === r.nearest.id)
+                        ],
+                        roadDate,
+                      ]
+                    : []),
+                ].join(","),
+              ),
+            ].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download =
-      (planning
-        ? "Denton-sites-"
-        : analysis
-          ? "Denton-tracts-" + metric + "-"
-          : "Denton-") +
-      radius +
-      unit +
-      "-" +
-      (closed || "baseline") +
-      ".csv";
+    a.download = regional
+      ? "DFW-" +
+        (county || "region") +
+        "-" +
+        [3, 5, 10, 15][index] +
+        "mi-" +
+        (excluded || "baseline") +
+        ".csv"
+      : (planning
+          ? "Denton-sites-"
+          : analysis
+            ? "Denton-tracts-" + metric + "-"
+            : "Denton-") +
+        radius +
+        unit +
+        "-" +
+        (closed || "baseline") +
+        ".csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -124,8 +143,9 @@ function App() {
         </b>
         <nav aria-label="Analysis view">
           <button
-            aria-pressed={!equity && !planning}
+            aria-pressed={!regional && !equity && !planning}
             onClick={() => {
+              showRegion(false);
               view(false);
               plan(false);
             }}
@@ -133,8 +153,9 @@ function App() {
             Access
           </button>
           <button
-            aria-pressed={equity}
+            aria-pressed={!regional && equity}
             onClick={() => {
+              showRegion(false);
               view(true);
               plan(false);
             }}
@@ -142,13 +163,17 @@ function App() {
             Equity
           </button>
           <button
-            aria-pressed={planning}
+            aria-pressed={!regional && planning}
             onClick={() => {
+              showRegion(false);
               view(false);
               plan(true);
             }}
           >
             Site finder
+          </button>
+          <button aria-pressed={regional} onClick={() => showRegion(true)}>
+            Region
           </button>
         </nav>
         <button
@@ -173,289 +198,343 @@ function App() {
           <svg width="17" height="17" viewBox="0 0 20 20">
             <path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4" />
           </svg>
-          {planning ? "Site CSV" : equity ? "Tract CSV" : "Export CSV"}
+          {regional
+            ? "Tract CSV"
+            : planning
+              ? "Site CSV"
+              : equity
+                ? "Tract CSV"
+                : "Export CSV"}
         </button>
       </header>
-      <main>
-        <aside>
-          <small>North Texas</small>
-          <h1>Denton County</h1>
-          {planning ? (
-            <>
-              <small style={{ display: "block", marginBottom: 12 }}>
-                One proposed hospital · All 19 sites open
-              </small>
-              <section aria-live="polite">
-                <div className="heading">
-                  Additional residents within {radius} mi
-                </div>
-                <strong>+{fmt(candidate.gain)}</strong>
-                <p>
-                  {fmt(base)} → {fmt(base + candidate.gain)} covered
-                </p>
-              </section>
-            </>
-          ) : (
-            <>
-              <div
-                className="tabs method"
-                aria-label="Access measure"
-                role="group"
-              >
-                <div
-                  style={{
-                    transform: drive ? "translateX(0)" : "translateX(100%)",
-                  }}
-                />
-                <button aria-pressed={drive} onClick={() => setDrive(true)}>
-                  Drive time
-                </button>
-                <button aria-pressed={!drive} onClick={() => setDrive(false)}>
-                  Straight line
-                </button>
-              </div>
-              {analysis ? (
-                <EquityPanel
-                  analysis={analysis}
-                  choose={choose}
-                  limit={radius + " " + unit}
-                />
-              ) : (
+      {regional ? (
+        <Region
+          model={comparison}
+          radius={radiusIndex}
+          focus={focus}
+          close={exclude}
+        />
+      ) : (
+        <main>
+          <aside>
+            <small>North Texas</small>
+            <h1>Denton County</h1>
+            {planning ? (
+              <>
+                <small style={{ display: "block", marginBottom: 12 }}>
+                  One proposed hospital · All 19 sites open
+                </small>
                 <section aria-live="polite">
                   <div className="heading">
-                    Residents within {radius} {unit}
+                    Additional residents within {radius} mi
                   </div>
-                  <strong>
-                    {pct >= 99.95 && pct < 100
-                      ? pct.toFixed(2) === "100.00"
-                        ? ">99.99"
-                        : pct.toFixed(2)
-                      : pct.toFixed(1)}
-                    <sup>%</sup>
-                  </strong>
-                  <div className="bar">
-                    <div style={{ width: pct + "%" }} />
-                    <div style={{ width: (lost * 100) / total + "%" }} />
-                  </div>
+                  <strong>+{fmt(candidate.gain)}</strong>
                   <p>
-                    {fmt(base - lost)} of {fmt(total)} residents
+                    {fmt(base)} → {fmt(base + candidate.gain)} covered
                   </p>
                 </section>
-              )}
-            </>
-          )}
-          <h3>{drive ? "Estimated drive time" : "Straight-line radius"}</h3>
-          <div className="tabs">
-            <div
-              style={{
-                transform: "translateX(" + radii.indexOf(radius) * 100 + "%)",
-              }}
-            />
-            {radii.map((n) => (
-              <button
-                key={n}
-                aria-pressed={radius === n}
-                onClick={() => {
-                  setRadius(n);
-                  pickSite(0);
-                }}
-              >
-                {n} {unit}
-              </button>
-            ))}
-          </div>
-          {planning ? (
-            <>
-              <h3>Top sites by added coverage</h3>
-              {ranked.slice(0, 5).map((c, i) => (
-                <button
-                  className="row option8"
-                  key={c.id}
-                  aria-pressed={i === pick}
-                  onClick={() => pickSite(i)}
+              </>
+            ) : (
+              <>
+                <div
+                  className="tabs method"
+                  aria-label="Access measure"
+                  role="group"
                 >
-                  <span>
-                    {i + 1}. Near {c.city} · {c.tract}
-                  </span>
-                  <b>+{fmt(c.gain)}</b>
-                </button>
-              ))}
-              <p className="sourceNote">
-                Tract {candidate.tract} · {candidate.coord[1].toFixed(5)},{" "}
-                {candidate.coord[0].toFixed(5)}
-              </p>
-              <p>
-                Each row tests one site independently. Purple dots show
-                residents who would newly fall inside the radius.
-              </p>
-              <p className="sourceNote">
-                193 representative points, one per tract. City names are nearby
-                map labels. Straight-line distance only. Land suitability and
-                travel times for proposed sites are unknown.
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="line">
-                <h3>Simulate a closure</h3>
-                {selected && (
-                  <button onClick={() => setClosed("")}>Reset</button>
-                )}
-              </div>
-              <label className="select">
-                {selected ? selected.name : "Choose a hospital"}
-                <select
-                  aria-label="Hospital to exclude"
-                  value={closed}
-                  onChange={(e) => setClosed(e.target.value)}
-                >
-                  <option value="">All 19 sites included</option>
-                  {sorted.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} · {s.city}
-                      {!local(s) ? " · Outside county" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selected ? (
-                <div className="notice" aria-live="polite">
-                  <b>{fmt(lost)}</b> residents would lose coverage within{" "}
-                  {radius} {unit}.
+                  <div
+                    style={{
+                      transform: drive ? "translateX(0)" : "translateX(100%)",
+                    }}
+                  />
+                  <button aria-pressed={drive} onClick={() => setDrive(true)}>
+                    Drive time
+                  </button>
+                  <button aria-pressed={!drive} onClick={() => setDrive(false)}>
+                    Straight line
+                  </button>
                 </div>
-              ) : (
-                <p>
-                  Select a hospital to see how many residents would fall outside
-                  the selected limit.
-                </p>
-              )}
-              {drive && (
-                <p className="sourceNote">
-                  OSRM ·{" "}
-                  <a href="https://www.openstreetmap.org/copyright">
-                    © OpenStreetMap contributors
-                  </a>
-                  <br />
-                  Modeled trips without live traffic
-                </p>
-              )}
-              <div className="line">
-                <h3>Largest potential losses</h3>
-                <span>Residents</span>
-              </div>
-              {sorted.slice(0, 3).map((s) => (
+                {analysis ? (
+                  <EquityPanel
+                    analysis={analysis}
+                    choose={choose}
+                    limit={radius + " " + unit}
+                  />
+                ) : (
+                  <section aria-live="polite">
+                    <div className="heading">
+                      Residents within {radius} {unit}
+                    </div>
+                    <strong>
+                      {pct >= 99.95 && pct < 100
+                        ? pct.toFixed(2) === "100.00"
+                          ? ">99.99"
+                          : pct.toFixed(2)
+                        : pct.toFixed(1)}
+                      <sup>%</sup>
+                    </strong>
+                    <div className="bar">
+                      <div style={{ width: pct + "%" }} />
+                      <div style={{ width: (lost * 100) / total + "%" }} />
+                    </div>
+                    <p>
+                      {fmt(base - lost)} of {fmt(total)} residents
+                    </p>
+                  </section>
+                )}
+              </>
+            )}
+            <h3>{drive ? "Estimated drive time" : "Straight-line radius"}</h3>
+            <div className="tabs">
+              <div
+                style={{
+                  transform: "translateX(" + radii.indexOf(radius) * 100 + "%)",
+                }}
+              />
+              {radii.map((n) => (
                 <button
-                  className="row"
-                  key={s.id}
-                  aria-pressed={s.id === closed}
-                  onClick={() => setClosed(s.id === closed ? "" : s.id)}
+                  key={n}
+                  aria-pressed={radius === n}
+                  onClick={() => {
+                    setRadius(n);
+                    pickSite(0);
+                  }}
                 >
-                  <span>{s.name.replace("Presbyterian Hospital ", "")}</span>
-                  <b>{fmt(impact[s.id] || 0)}</b>
+                  {n} {unit}
                 </button>
               ))}
-            </>
+            </div>
+            {planning ? (
+              <>
+                <h3>Top sites by added coverage</h3>
+                {ranked.slice(0, 5).map((c, i) => (
+                  <button
+                    className="row option8"
+                    key={c.id}
+                    aria-pressed={i === pick}
+                    onClick={() => pickSite(i)}
+                  >
+                    <span>
+                      {i + 1}. Near {c.city} · {c.tract}
+                    </span>
+                    <b>+{fmt(c.gain)}</b>
+                  </button>
+                ))}
+                <p className="sourceNote">
+                  Tract {candidate.tract} · {candidate.coord[1].toFixed(5)},{" "}
+                  {candidate.coord[0].toFixed(5)}
+                </p>
+                <p>
+                  Each row tests one site independently. Purple dots show
+                  residents who would newly fall inside the radius.
+                </p>
+                <p className="sourceNote">
+                  193 representative points, one per tract. City names are
+                  nearby map labels. Straight-line distance only. Land
+                  suitability and travel times for proposed sites are unknown.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="line">
+                  <h3>Simulate a closure</h3>
+                  {selected && (
+                    <button onClick={() => setClosed("")}>Reset</button>
+                  )}
+                </div>
+                <label className="select">
+                  {selected ? selected.name : "Choose a hospital"}
+                  <select
+                    aria-label="Hospital to exclude"
+                    value={closed}
+                    onChange={(e) => setClosed(e.target.value)}
+                  >
+                    <option value="">All 19 sites included</option>
+                    {sorted.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} · {s.city}
+                        {!local(s) ? " · Outside county" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {selected ? (
+                  <div className="notice" aria-live="polite">
+                    <b>{fmt(lost)}</b> residents would lose coverage within{" "}
+                    {radius} {unit}.
+                  </div>
+                ) : (
+                  <p>
+                    Select a hospital to see how many residents would fall
+                    outside the selected limit.
+                  </p>
+                )}
+                {drive && (
+                  <p className="sourceNote">
+                    OSRM ·{" "}
+                    <a href="https://www.openstreetmap.org/copyright">
+                      © OpenStreetMap contributors
+                    </a>
+                    <br />
+                    Modeled trips without live traffic
+                  </p>
+                )}
+                <div className="line">
+                  <h3>Largest potential losses</h3>
+                  <span>Residents</span>
+                </div>
+                {sorted.slice(0, 3).map((s) => (
+                  <button
+                    className="row"
+                    key={s.id}
+                    aria-pressed={s.id === closed}
+                    onClick={() => setClosed(s.id === closed ? "" : s.id)}
+                  >
+                    <span>{s.name.replace("Presbyterian Hospital ", "")}</span>
+                    <b>{fmt(impact[s.id] || 0)}</b>
+                  </button>
+                ))}
+              </>
+            )}
+            <p className="sourceNote">
+              <b>H · {localCount} in Denton County</b> · {19 - localCount}{" "}
+              outside
+              <br />
+              All 19 count toward baseline access.{" "}
+              {fallback
+                ? "Only local sites are shown."
+                : "Show nearby hospitals in Layers."}
+            </p>
+          </aside>
+          {fallback ? (
+            <FallbackMap
+              candidate={candidate}
+              radius={radius}
+              paths={paths}
+              closed={closed}
+              change={setClosed}
+            />
+          ) : (
+            <AtlasMap
+              analysis={analysis}
+              dark={dark}
+              candidate={candidate}
+              results={mapped}
+              closed={closed}
+              change={setClosed}
+              radius={radius}
+              unit={unit}
+              impact={impact}
+              onFailure={setFallback}
+            />
           )}
-          <p className="sourceNote">
-            <b>H · {localCount} in Denton County</b> · {19 - localCount} outside
-            <br />
-            All 19 count toward baseline access.{" "}
-            {fallback
-              ? "Only local sites are shown."
-              : "Show nearby hospitals in Layers."}
-          </p>
-        </aside>
-        {fallback ? (
-          <FallbackMap
-            candidate={candidate}
-            radius={radius}
-            paths={paths}
-            closed={closed}
-            change={setClosed}
-          />
-        ) : (
-          <AtlasMap
-            analysis={analysis}
-            dark={dark}
-            candidate={candidate}
-            results={mapped}
-            closed={closed}
-            change={setClosed}
-            radius={radius}
-            unit={unit}
-            impact={impact}
-            onFailure={setFallback}
-          />
-        )}
-      </main>
+        </main>
+      )}
       <dialog ref={dialog}>
         <button onClick={() => dialog.current?.close()}>Close</button>
         <h2>How coverage is measured</h2>
-        <p>
-          Only Denton County residents are counted. Hospitals on either side of
-          the boundary can serve them. Hiding markers never removes a hospital
-          from the model.
-        </p>
-        <p>
-          Site finder tests one populated block point per tract, nearest to its
-          population-weighted center within that tract. It ranks points by the
-          number of previously uncovered residents brought within the
-          straight-line radius, breaking ties by tract ID. Each scenario starts
-          with all hospitals open. Results are a screening tool, with no parcel,
-          capacity or road feasibility assessment.
-        </p>
-        <p>
-          Equity mode ranks 193 tracts by the selected 2020–24 American
-          Community Survey estimate and splits them into four groups of 49, 48,
-          48 and 48 tracts. Ties are ordered by GEOID. Darker shading means a
-          higher indicator value. The percentage is the share of all 2020
-          residents in each group who fall outside the selected limit, including
-          closure losses.
-        </p>
-        <p>
-          Vehicle availability is measured for households, disability for
-          civilian noninstitutionalized residents, and age for all residents.
-          Income is the household median in 2024 dollars, capped at $250,000+.
-          These are neighborhood estimates with sampling uncertainty. They
-          cannot identify individual circumstances or demonstrate causation.
-          Drive times assume car access even in areas with low vehicle
-          availability.
-        </p>
-        <p>
-          Each dot represents one populated 2020 census block. All residents are
-          assigned to its Census internal point. The percentage weights blocks
-          by population, not dot count.
-        </p>
-        <p>
-          Drive time uses a precomputed OSRM car route from each block point to
-          each hospital point on the {roadDate}{" "}
-          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>{" "}
-          network. No live traffic, parking or time to reach the road is
-          included. {snap.filter((s) => s > 500).length} block points lie more
-          than 500 m from their matched road. These estimates merit extra
-          caution.
-        </p>
-        <p>
-          Straight-line distances use UTM zone 14N. A block loses coverage if
-          its only site within the selected limit is removed. The menu includes
-          sites beyond the map frame.
-        </p>
-        <p>
-          We use 19 selected CMS hospital records reporting emergency services
-          in the November 2026 release, including specialty facilities.
-          Coordinates come from USGS Structures and the Census geocoder. The
-          sample omits some facilities and campuses. Roads and water are Census
-          TIGER/Line 2024.
-        </p>
-        <p>
-          This prototype does not estimate hospital capacity, emergency response
-          or availability of appropriate care. For planning research only.
-        </p>
-        <p>
-          Search covers ten mapped places and the 19 hospital records. The
-          county view works offline. Streets and satellite use third-party
-          tiles, which receive the viewed area. Satellite imagery dates to 2020.
-        </p>
+        {regional ? (
+          <>
+            <p>
+              The regional comparison uses 69,904 populated 2020 Census block
+              internal points across four counties. Each block counts its entire
+              population once if any included hospital is within the
+              straight-line radius in UTM zone 14N. Tract colors show this
+              proportion, with darker teal indicating higher coverage.
+            </p>
+            <p>
+              County selection filters residents only. Any of the 66 sites can
+              provide coverage across county lines. Removing a site affects only
+              blocks with no other option inside the radius. Hospital symbols
+              toggle simulated closures. The dropdown includes sites beyond the
+              visible frame.
+            </p>
+            <p>
+              We located 66 of 71 acute care hospitals reporting emergency
+              services in the November 2026 CMS snapshot using USGS Structures
+              and the Census geocoder. Unmatched records and hospitals outside
+              the four counties are excluded. This regional sample differs from
+              the Denton pilot. Missing sites may understate access and
+              overstate closure impact.
+            </p>
+            <p>
+              This is a proximity model. It does not measure drive time, service
+              availability or capacity. The regional CSV follows the selected
+              county, radius and closure.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              Only Denton County residents are counted. Hospitals on either side
+              of the boundary can serve them. Hiding markers never removes a
+              hospital from the model.
+            </p>
+            <p>
+              Site finder tests one populated block point per tract, nearest to
+              its population-weighted center within that tract. It ranks points
+              by the number of previously uncovered residents brought within the
+              straight-line radius, breaking ties by tract ID. Each scenario
+              starts with all hospitals open. Results are a screening tool, with
+              no parcel, capacity or road feasibility assessment.
+            </p>
+            <p>
+              Equity mode ranks 193 tracts by the selected 2020–24 American
+              Community Survey estimate and splits them into four groups of 49,
+              48, 48 and 48 tracts. Ties are ordered by GEOID. Darker shading
+              means a higher indicator value. The percentage is the share of all
+              2020 residents in each group who fall outside the selected limit,
+              including closure losses.
+            </p>
+            <p>
+              Vehicle availability is measured for households, disability for
+              civilian noninstitutionalized residents, and age for all
+              residents. Income is the household median in 2024 dollars, capped
+              at $250,000+. These are neighborhood estimates with sampling
+              uncertainty. They cannot identify individual circumstances or
+              demonstrate causation. Drive times assume car access even in areas
+              with low vehicle availability.
+            </p>
+            <p>
+              Each dot represents one populated 2020 census block. All residents
+              are assigned to its Census internal point. The percentage weights
+              blocks by population, not dot count.
+            </p>
+            <p>
+              Drive time uses a precomputed OSRM car route from each block point
+              to each hospital point on the {roadDate}{" "}
+              <a href="https://www.openstreetmap.org/copyright">
+                OpenStreetMap
+              </a>{" "}
+              network. No live traffic, parking or time to reach the road is
+              included. {snap.filter((s) => s > 500).length} block points lie
+              more than 500 m from their matched road. These estimates merit
+              extra caution.
+            </p>
+            <p>
+              Straight-line distances use UTM zone 14N. A block loses coverage
+              if its only site within the selected limit is removed. The menu
+              includes sites beyond the map frame.
+            </p>
+            <p>
+              We use 19 selected CMS hospital records reporting emergency
+              services in the November 2026 release, including specialty
+              facilities. Coordinates come from USGS Structures and the Census
+              geocoder. The sample omits some facilities and campuses. Roads and
+              water are Census TIGER/Line 2024.
+            </p>
+            <p>
+              This prototype does not estimate hospital capacity, emergency
+              response or availability of appropriate care. For planning
+              research only.
+            </p>
+            <p>
+              Search covers ten mapped places and the 19 hospital records. The
+              county view works offline. Streets and satellite use third-party
+              tiles, which receive the viewed area. Satellite imagery dates to
+              2020.
+            </p>
+          </>
+        )}
         <details>
           <summary>Inter font license</summary>
           <pre style={{ whiteSpace: "pre-wrap" }}>{license}</pre>
