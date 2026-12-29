@@ -8,6 +8,7 @@ import {
   type GeoJSONSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { snap } from "./travel.ts";
 import data from "./data.json";
 import { lngLat, lines } from "./coordinates.ts";
 import type { simulate } from "./model.ts";
@@ -29,6 +30,7 @@ type Props = {
   dark: boolean;
   change: (id: string) => void;
   radius: number;
+  unit: string;
   impact: Record<string, number>;
   onFailure: (v: boolean) => void;
 };
@@ -38,7 +40,7 @@ function points(rows: Results): GeoJSON.FeatureCollection<GeoJSON.Point> {
     features: rows.map((r, i) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: coords[i] },
-      properties: { status: r.state },
+      properties: { status: r.state, idx: i },
     })),
   };
 }
@@ -172,6 +174,7 @@ export default function AtlasMap({
   dark,
   change,
   radius,
+  unit,
   impact,
   onFailure,
 }: Props) {
@@ -189,6 +192,19 @@ export default function AtlasMap({
   });
   const [query, search] = useState(""),
     [inspect, open] = useState("");
+  const [block, inspectBlock] = useState<number | null>(null);
+  const detail = block === null ? null : results[block];
+  useEffect(() => {
+    if (!ready || block === null || !visible.blocks || !map.current) return;
+    const ring = document.createElement("span");
+    ring.className = "blockring";
+    const marker = new Marker({ element: ring })
+      .setLngLat(coords[block])
+      .addTo(map.current);
+    return () => {
+      marker.remove();
+    };
+  }, [block, ready, visible.blocks]);
   const selected = sites.find((s) => s.id === inspect);
   const marks = useRef<Marker[]>([]),
     labels = useRef<Marker[]>([]);
@@ -200,6 +216,7 @@ export default function AtlasMap({
   function focus(s: (typeof choices)[number]) {
     search("");
     toggle(false);
+    inspectBlock(null);
     open("id" in s ? s.id : "");
     map.current?.flyTo({
       offset: map.current.getContainer().clientWidth < 500 ? [0, 45] : [0, 0],
@@ -244,7 +261,11 @@ export default function AtlasMap({
         warn(true);
     });
     m.on("load", () => loaded(true));
-    m.on("click", () => {
+    m.on("click", (e) => {
+      if (m.getLayer("blocks")) {
+        const hit = m.queryRenderedFeatures(e.point, { layers: ["blocks"] })[0];
+        inspectBlock(hit ? Number(hit.properties.idx) : null);
+      }
       open("");
       toggle(false);
       search("");
@@ -349,6 +370,7 @@ export default function AtlasMap({
             value={query}
             onFocus={() => {
               toggle(false);
+              inspectBlock(null);
               open("");
             }}
             onChange={(e) => search(e.target.value)}
@@ -386,6 +408,7 @@ export default function AtlasMap({
           onClick={() => {
             toggle(!layers);
             search("");
+            inspectBlock(null);
             open("");
           }}
         >
@@ -444,6 +467,7 @@ export default function AtlasMap({
           title="Fit county"
           aria-label="Fit county"
           onClick={() => {
+            inspectBlock(null);
             open("");
             if (map.current) fit(map.current);
           }}
@@ -466,6 +490,34 @@ export default function AtlasMap({
           ⛶
         </button>
       </div>
+      {detail && block !== null && !selected && !layers && !query && (
+        <div className="inspect glass">
+          <button aria-label="Close block" onClick={() => inspectBlock(null)}>
+            ×
+          </button>
+          <b>Block {detail.id}</b>
+          <p>
+            {detail.pop.toLocaleString("en-US")} residents ·{" "}
+            {["Within limit", "Outside limit", "Lost coverage"][detail.state]}
+          </p>
+          <p>
+            {unit === "min" ? "Quickest modeled trip" : "Nearest site"} ·{" "}
+            {detail.nearest.cost.toFixed(2)} {unit}
+          </p>
+          <b>{sites.find((s) => s.id === detail.nearest.id)?.name}</b>
+          {closed === detail.first.id && (
+            <p>
+              Before closure · {detail.first.cost.toFixed(2)} {unit}
+            </p>
+          )}
+          {unit === "min" && (
+            <p>
+              Block point to road · {snap[block]} m
+              {snap[block] > 500 ? " (low confidence)" : ""}
+            </p>
+          )}
+        </div>
+      )}
       {selected && (
         <div className="inspect glass">
           <button onClick={() => open("")} aria-label="Close hospital">
@@ -477,12 +529,13 @@ export default function AtlasMap({
           </p>
           <p>
             {(impact[selected.id] || 0).toLocaleString("en-US")} residents
-            depend on this site alone within {radius} mi.
+            depend on this site alone within {radius} {unit}.
           </p>
           <button
             className="dark"
             onClick={() => {
               change(selected.id === closed ? "" : selected.id);
+              inspectBlock(null);
               open("");
             }}
           >
@@ -503,13 +556,20 @@ export default function AtlasMap({
       )}
       {visible.blocks && (
         <div className="legend glass">
-          <span>Within {radius} mi</span>
+          <span>
+            Within {radius} {unit}
+          </span>
           <span>Outside</span>
           {closed && <span>Lost coverage</span>}
         </div>
       )}
       <div className="credit">
         US Census · CMS{" "}
+        {unit === "min" && base !== "streets" && (
+          <a href="https://www.openstreetmap.org/copyright">
+            © OpenStreetMap contributors{" "}
+          </a>
+        )}
         {base === "streets" && (
           <a href="https://www.openstreetmap.org/copyright">
             © OpenStreetMap contributors

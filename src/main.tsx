@@ -1,3 +1,4 @@
+import { timeRows, snap, siteSnap, roadDate } from "./travel.ts";
 import AtlasMap from "./AtlasMap";
 import license from "./Inter-LICENSE.txt?raw";
 import React, { useState, useMemo } from "react";
@@ -11,12 +12,17 @@ const colors = ["#008978", "#d98925", "#e33760"];
 function App() {
   const [dark, theme] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const [radius, setRadius] = useState(5),
-    [closed, setClosed] = useState(""),
+  const [drive, setDrive] = useState(true);
+  const [minutes, setMinutes] = useState(15);
+  const [miles, setMiles] = useState(5);
+  const radius = drive ? minutes : miles,
+    setRadius = drive ? setMinutes : setMiles;
+  const unit = drive ? "min" : "mi";
+  const [closed, setClosed] = useState(""),
     dialog = React.useRef<HTMLDialogElement>(null);
   const { total, base, lost, impact, results } = useMemo(
-    () => simulate(rows, radius, closed),
-    [radius, closed],
+    () => simulate(drive ? timeRows : rows, radius, closed),
+    [drive, radius, closed],
   );
   const paths = useMemo(() => {
     if (!fallback) return [];
@@ -30,29 +36,38 @@ function App() {
   const selected = sorted.find((s) => s.id === closed);
   function download() {
     const csv = [
-      "block_geoid,pop2020,radius_mi,excluded_cms,baseline_cms,baseline_mi,scenario_cms,scenario_mi,status",
-      ...results.map((r) =>
+      `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
+        (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
+      ...results.map((r, i) =>
         [
           r.id,
           r.pop,
           radius,
           closed,
           r.first.id,
-          r.first.mi.toFixed(4),
+          r.first.cost.toFixed(4),
           r.nearest.id,
-          r.nearest.mi.toFixed(4),
+          r.nearest.cost.toFixed(4),
           ["inside", "outside", "lost"][r.state],
+          ...(drive
+            ? [
+                snap[i],
+                siteSnap[data.sites.findIndex((s) => s.id === r.nearest.id)],
+                roadDate,
+              ]
+            : []),
         ].join(","),
       ),
     ].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = "Denton-" + radius + "mi-" + (closed || "baseline") + ".csv";
+    a.download =
+      "Denton-" + radius + unit + "-" + (closed || "baseline") + ".csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   const pct = ((base - lost) * 100) / total;
-  const radii = [3, 5, 10, 15];
+  const radii = drive ? [10, 15, 30, 45] : [3, 5, 10, 15];
   return (
     <div className={dark ? "shell night" : "shell"}>
       <header>
@@ -89,10 +104,25 @@ function App() {
         <aside>
           <small>North Texas</small>
           <h1>Denton County</h1>
+          <div className="tabs method" aria-label="Access measure" role="group">
+            <div
+              style={{
+                transform: drive ? "translateX(0)" : "translateX(100%)",
+              }}
+            />
+            <button aria-pressed={drive} onClick={() => setDrive(true)}>
+              Drive time
+            </button>
+            <button aria-pressed={!drive} onClick={() => setDrive(false)}>
+              Straight line
+            </button>
+          </div>
           <section aria-live="polite">
-            <div className="heading">Residents within {radius} miles</div>
+            <div className="heading">
+              Residents within {radius} {unit}
+            </div>
             <strong>
-              {pct.toFixed(1)}
+              {pct > 99.95 && pct < 100 ? "<100" : pct.toFixed(1)}
               <sup>%</sup>
             </strong>
             <div className="bar">
@@ -103,7 +133,7 @@ function App() {
               {fmt(base - lost)} of {fmt(total)} residents
             </p>
           </section>
-          <h3>Straight-line radius</h3>
+          <h3>{drive ? "Estimated drive time" : "Straight-line radius"}</h3>
           <div className="tabs">
             <div
               style={{
@@ -116,7 +146,7 @@ function App() {
                 aria-pressed={radius === n}
                 onClick={() => setRadius(n)}
               >
-                {n} mi
+                {n} {unit}
               </button>
             ))}
           </div>
@@ -142,12 +172,22 @@ function App() {
           {selected ? (
             <div className="notice" aria-live="polite">
               <b>{fmt(lost)}</b> residents would lose coverage within {radius}{" "}
-              miles.
+              {unit}.
             </div>
           ) : (
             <p>
               Select a hospital to see how many residents would fall outside the
-              radius.
+              selected limit.
+            </p>
+          )}
+          {drive && (
+            <p className="sourceNote">
+              OSRM ·{" "}
+              <a href="https://www.openstreetmap.org/copyright">
+                © OpenStreetMap contributors
+              </a>
+              <br />
+              Modeled trips without live traffic
             </p>
           )}
           <div className="line">
@@ -175,6 +215,7 @@ function App() {
             closed={closed}
             change={setClosed}
             radius={radius}
+            unit={unit}
             impact={impact}
             onFailure={setFallback}
           />
@@ -189,9 +230,18 @@ function App() {
           by population, not dot count.
         </p>
         <p>
-          Distances are straight lines in UTM zone 14N. A block loses coverage
-          if its only site within the selected radius is removed. The menu
-          includes sites beyond the map frame.
+          Drive time uses a precomputed OSRM car route from each block point to
+          each hospital point on the {roadDate}{" "}
+          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>{" "}
+          network. No live traffic, parking or time to reach the road is
+          included. {snap.filter((s) => s > 500).length} block points lie more
+          than 500 m from their matched road. These estimates merit extra
+          caution.
+        </p>
+        <p>
+          Straight-line distances use UTM zone 14N. A block loses coverage if
+          its only site within the selected limit is removed. The menu includes
+          sites beyond the map frame.
         </p>
         <p>
           We use 19 selected CMS hospital records reporting emergency services
@@ -201,9 +251,8 @@ function App() {
           TIGER/Line 2024.
         </p>
         <p>
-          This prototype does not estimate drive times, capacity, emergency
-          response or availability of appropriate care. For planning research
-          only.
+          This prototype does not estimate hospital capacity, emergency response
+          or availability of appropriate care. For planning research only.
         </p>
         <p>
           Search covers ten mapped places and the 19 hospital records. The
@@ -389,7 +438,7 @@ function FallbackMap({
         </svg>
       </div>
       <footer>
-        {["Within radius", "Outside radius", "Lost coverage"].map((v, i) => (
+        {["Within limit", "Outside", "Lost coverage"].map((v, i) => (
           <span key={i}>
             <em style={{ background: colors[i] }} />
             {v}

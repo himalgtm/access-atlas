@@ -30,3 +30,4 @@ for (const radius of [3, 5, 10, 15])
       assert.equal(result.lost, base.impact[s.id] || 0);
     }
   });
+import "./drive.mjs";

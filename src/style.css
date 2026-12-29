@@ -534,3 +534,29 @@ dialog p {
     transition: none !important;
   }
 }
+.tabs.method {
+  margin-bottom: 14px;
+}
+.tabs.method div {
+  width: calc(50% - 4px);
+}
+.tabs.method button {
+  width: 50%;
+  font-size: 13px;
+}
+.sourceNote {
+  font-size: 11px;
+}
+.sourceNote a,
+dialog a {
+  color: inherit;
+}
+@media (max-width: 840px) {
+  .shell .sourceNote {
+    margin: 0 17px 12px;
+  }
+  .shell .select + p,
+  .shell .notice {
+    margin-bottom: 8px;
+  }
+}

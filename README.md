@@ -1,6 +1,6 @@
 # AccessAtlas | Denton County pilot
 
-Which single hospital removal would put the most residents beyond a given straight-line radius? This browser-based GIS prototype lets you compare 19 selected sites and four radii. The county view and the analysis work offline. Optional street and satellite imagery require an internet connection.
+Which hospital closure would push the most residents beyond a 15-minute drive? AccessAtlas uses a local matrix of 181,545 OSRM travel times for 9,555 populated census blocks and 19 selected hospitals. Compare a single-site closure at 10, 15, 30 or 45 minutes with the original straight-line model. Click a block dot to inspect its estimate. The county view and the analysis work offline. Optional street and satellite imagery require an internet connection.
 
 [Public demo](https://himalgtm.github.io/access-atlas/) · The demo follows the main branch.
 
@@ -13,7 +13,7 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-Open the localhost URL printed by Vite. For a portable offline copy run `npm.cmd run build` and open dist/index.html. The checked-in src/data.json is enough to run the app.
+Open the localhost URL printed by Vite. For a portable offline copy run `npm.cmd run build` and open dist/index.html. Both data snapshots are checked in. No database or routing server is needed for the dashboard.
 
 ## Explore the map
 Search the ten labeled places or 19 hospital records. Select a marker to see its potential impact. Choose **Simulate closure** to update the coverage percentage. **Reset** restores all hospitals. The menu also exposes overlapping sites. Use **Layers** to hide blocks or hospitals and inspect the basemap. With WebGL disabled, a simplified SVG map retains the sidebar simulation and CSV export.
@@ -33,14 +33,18 @@ GitHub Actions installs locked dependencies, runs the tests and builds the singl
 - The manually curated pipeline/sites.csv stores [USGS Texas Structures](https://prd-tnm.s3.amazonaws.com/StagedProducts/Struct/GDB/STRUCT_Texas_State_GDB.zip) point identifiers matched by address and one [Census geocoder](https://geocoding.geo.census.gov/geocoder/) street estimate. Audit locations before expanding. Site 670346 lacked a verified match and is excluded. Specialty facilities are included. Distinct IDs may share nearby campuses. Points may overlap. Use the dropdown for all sites, including those beyond the frame.
 - Optional rebuild with Python 3.12 and curl available on PATH. Run `python -m pip install -r pipeline/requirements.txt` then `python pipeline/build.py` from the root. The first run downloads roughly 420 MB. Remove cached raw files to refresh. The coordinate crosswalk is a fixed input.
 
-## Calculation
+## Drive-time model
+
+The [routing guide](routing/README.md) explains how to rebuild the matrix, check road matching, and interpret the 53 route checks. Travel times use © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via Geofabrik. No traffic, parking, or queue times are modeled. The map shows classified block points, not continuous isochrone polygons.
+
+## Straight-line model
 Project into EPSG:32614. One mile equals 20 display units. Rank sites by Euclidean distance once per block. On removal, substitute the runner-up where the first choice was removed. Count a loss only when the first distance is at or below the radius and the second exceeds it. Tests independently recompute coverage across all 76 scenarios. CSV distances are rounded after classification. Import GEOIDs as text.
 
 This is a sensitivity analysis for a selected sample. Omissions can inflate estimated gaps and closure impacts. Treating specialty hospitals as equivalent can overstate general access. Population is fixed at 2020 levels. There is no claim about actual emergency coverage, staffing, care quality, or present-day travel times.
 
 ## Next milestone
-Audit campuses and adjacent counties, then construct a directed road travel-time matrix from block origins to hospital entrances. Validate unreachable routes, snapping distances, and samples crossing Lewisville Lake before reporting minute-based results. Keep straight-line proximity as a comparison.
+Audit campus entrances, specialty facilities, adjacent counties and points with large road offsets. Compare static estimates with observed travel times before using the results for decisions.
 
 ## Optional PostGIS analysis
 
-See [the database guide](db/README.md) for local Docker setup, spatial SQL, scenario validation and tract-level reports.
+See [the database guide](db/README.md) for local Docker setup, spatial SQL, straight-line scenario validation and tract-level reports.

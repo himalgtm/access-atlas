@@ -426,3 +426,12 @@
     pointer-events: none;
   }
 }
+.blockring {
+  pointer-events: none;
+  border: 2px solid #243e57;
+  border-radius: 50%;
+  width: 17px;
+  height: 17px;
+  box-shadow: 0 0 0 2px white;
+  z-index: 2;
+}
