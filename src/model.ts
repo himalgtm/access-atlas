@@ -4,16 +4,37 @@ export function prepare(
   sites: Site[],
   deciseconds?: number[][],
 ) {
+  if (sites.length < 2)
+    throw Error("The closure model needs at least two sites");
   return blocks.map(([x, y, pop, id], i) => {
-    const ranked = sites
-      .map((s, j) => ({
-        id: s.id,
-        cost: deciseconds
-          ? deciseconds[i][j] / 600
-          : Math.hypot(+x - s.x, +y - s.y) / 20,
-      }))
-      .sort((a, b) => a.cost - b.cost);
-    return { x: +x, y: +y, pop: +pop, id, first: ranked[0], second: ranked[1] };
+    // Strict comparisons preserve source order for ties, including co-located sites.
+    let best = Infinity,
+      next = Infinity,
+      firstIndex = -1,
+      secondIndex = -1;
+    for (let j = 0; j < sites.length; j++) {
+      const s = sites[j];
+      const cost = deciseconds
+        ? deciseconds[i][j] / 600
+        : Math.hypot(+x - s.x, +y - s.y) / 20;
+      if (cost < best) {
+        next = best;
+        secondIndex = firstIndex;
+        best = cost;
+        firstIndex = j;
+      } else if (cost < next) {
+        next = cost;
+        secondIndex = j;
+      }
+    }
+    return {
+      x: +x,
+      y: +y,
+      pop: +pop,
+      id,
+      first: { id: sites[firstIndex].id, cost: best },
+      second: { id: sites[secondIndex].id, cost: next },
+    };
   });
 }
 export function simulate(

@@ -34,3 +34,4 @@ import "./drive.mjs";
 import "./equity.mjs";
 import "./siting.mjs";
 import "./regional.mjs";
+import "./release.mjs";

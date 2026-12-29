@@ -1,12 +1,39 @@
-# AccessAtlas | North Texas hospital access
+# AccessAtlas
 
-Open **Region** or load the app with `#region` to compare straight-line hospital coverage across Collin, Dallas, Denton and Tarrant counties. Select a county for a closer view, choose a tract to inspect, or simulate one closure. Use **Tract CSV** for the active geography. [Read the regional methods and limitations](pipeline/REGION.md).
+**How many people would lose access to a nearby hospital if one facility closed?** AccessAtlas lets you test that question across North Texas, inspect the affected neighborhoods and compare potential locations for an additional hospital.
 
-## Denton County pilot
+[Open AccessAtlas](https://himalgtm.github.io/access-atlas/) · [Compare four counties](https://himalgtm.github.io/access-atlas/#region) · [Architecture and methods](docs/ARCHITECTURE.md)
 
-Which hospital closure would push the most residents beyond a 15-minute drive? AccessAtlas uses a local matrix of 181,545 OSRM travel times for 9,555 populated census blocks and 19 selected hospitals. Compare a single-site closure at 10, 15, 30 or 45 minutes with the original straight-line model. Click a block dot to inspect its estimate. The county view and the analysis work offline. Optional street and satellite imagery require an internet connection.
+![Regional map showing the share of each census tract within five miles of a sampled hospital](docs/region.png)
 
-[Public demo](https://himalgtm.github.io/access-atlas/) · The demo follows the main branch.
+## A scenario to try
+
+[Simulate a closure in Aubrey](https://himalgtm.github.io/access-atlas/#access?closed=670062). With all 19 sampled hospitals available, 825,194 Denton County residents are within a modeled 15-minute drive. Removing Baylor Scott & White Emergency Hospital reduces that estimate to 758,819. The pink dots identify blocks accounting for the **66,375 residents** who lose coverage under this scenario.
+
+![Denton County drive-time analysis under a simulated hospital closure](docs/access.png)
+
+Choose **Reset** to restore the baseline. Try 30 minutes to see how sensitive the estimate is to the threshold. Use the chain icon to copy the scenario link, or export a CSV to inspect the underlying counts.
+
+## Four ways to explore access
+
+| View | Question | Scope |
+|---|---|---|
+| [Access](https://himalgtm.github.io/access-atlas/#access) | Which blocks depend on one hospital? | Denton County, 9,555 populated blocks and 181,545 modeled trips |
+| [Equity](https://himalgtm.github.io/access-atlas/#equity?metric=income) | How do coverage gaps differ across neighborhoods? | 193 tracts grouped by ACS income, age, disability or vehicle availability |
+| [Site finder](https://himalgtm.github.io/access-atlas/#sites) | Where would one more site reach the most additional residents? | 193 representative points evaluated at four radii |
+| [Region](https://himalgtm.github.io/access-atlas/#region) | How does proximity compare across four counties? | Collin, Dallas, Denton and Tarrant, covering 69,904 populated blocks and 1,507 tracts |
+
+| Neighborhood comparison | Single-site screening |
+|---|---|
+| ![Tract income and access gaps](docs/equity.png) | ![Five-mile candidate near Justin](docs/siting.png) |
+
+**Regional coverage** uses straight-line distances to 66 located hospitals. At five miles, 5,630,139 of 6,695,066 residents fall inside the radius. Five eligible records lacked reliable coordinates. Sites beyond the four counties are excluded. The Denton pilot uses a separate 19-site sample that includes neighboring hospitals. Only the pilot has modeled drive times.
+
+## Engineering
+
+React and TypeScript render the dashboard using MapLibre GL JS and SVG. Python and GeoPandas prepare the geographies. OSRM supplies the directional travel matrix. A local PostGIS workflow checks the straight-line model. Vite packages the app and data for GitHub Pages.
+
+[Architecture](docs/ARCHITECTURE.md) · [Routing](routing/README.md) · [Regional pipeline](pipeline/REGION.md) · [Equity calculations](pipeline/EQUITY.md) · [Spatial SQL](db/README.md) · [Mobile preview](docs/mobile.png)
 
 ## Run on Windows
 Use Node.js 24 or 22.14 and PowerShell in the directory containing package.json.
@@ -42,12 +69,9 @@ GitHub Actions installs locked dependencies, runs the tests and builds the singl
 The [routing guide](routing/README.md) explains how to rebuild the matrix, check road matching, and interpret the 53 route checks. Travel times use © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via Geofabrik. No traffic, parking, or queue times are modeled. The map shows classified block points, not continuous isochrone polygons.
 
 ## Straight-line model
-Project into EPSG:32614. One mile equals 20 display units. Rank sites by Euclidean distance once per block. On removal, substitute the runner-up where the first choice was removed. Count a loss only when the first distance is at or below the radius and the second exceeds it. Tests independently recompute coverage across all 76 scenarios. CSV distances are rounded after classification. Import GEOIDs as text.
+Project into EPSG:32614. One mile equals 20 display units. Keep the two nearest sites by Euclidean distance for each block. On removal, substitute the runner-up where the first choice was removed. Count a loss only when the first distance is at or below the radius and the second exceeds it. Tests independently recompute coverage across all 76 scenarios. CSV distances are rounded after classification. Import GEOIDs as text.
 
 This is a sensitivity analysis for a selected sample. Omissions can inflate estimated gaps and closure impacts. Treating specialty hospitals as equivalent can overstate general access. Population is fixed at 2020 levels. There is no claim about actual emergency coverage, staffing, care quality, or present-day travel times.
-
-## Next milestone
-Audit campus entrances, specialty facilities, adjacent counties and points with large road offsets. Compare static estimates with observed travel times before using the results for decisions.
 
 ## Optional PostGIS analysis
 

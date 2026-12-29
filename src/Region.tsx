@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { region, type compare } from "./regional.ts";
 import "./region.css";
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -27,6 +27,29 @@ export default function Region({
   const [x, y, r, b] =
     region.areas.find((a) => a.name === county)?.bounds || region.bounds;
   const scale = county ? 0.56 : 1;
+  const shapes = useMemo(
+    () =>
+      visible.map((t) => (
+        <path
+          key={t.id}
+          d={t.d}
+          fillRule="evenodd"
+          fill={colors[Math.min(4, Math.floor((t.covered * 5) / t.pop))]}
+          stroke="#fff"
+          strokeWidth={0.68 * scale}
+          className="areaShape"
+          onClick={(e) => {
+            e.stopPropagation();
+            inspect(t.id);
+          }}
+        >
+          <title>
+            {t.county} · {t.name} · {pct(t)} covered
+          </title>
+        </path>
+      )),
+    [visible, scale],
+  );
   return (
     <main className="dfw">
       <aside>
@@ -148,25 +171,7 @@ export default function Region({
           viewBox={[x - 15, y - 15, r - x + 30, b - y + 30].join(" ")}
           onClick={() => inspect("")}
         >
-          {visible.map((t) => (
-            <path
-              key={t.id}
-              d={t.d}
-              fillRule="evenodd"
-              fill={colors[Math.min(4, Math.floor((t.covered * 5) / t.pop))]}
-              stroke="#fff"
-              strokeWidth={0.68 * scale}
-              className="areaShape"
-              onClick={(e) => {
-                e.stopPropagation();
-                inspect(t.id);
-              }}
-            >
-              <title>
-                {t.county} · {t.name} · {pct(t)} covered
-              </title>
-            </path>
-          ))}
+          {shapes}
           {region.areas
             .filter((a) => !county || county === a.name)
             .map((a) => (

@@ -1,3 +1,5 @@
+import { readScenario, writeScenario } from "./scenario.ts";
+import { region } from "./regional.ts";
 import Region from "./Region";
 import { compare, regionalCsv } from "./regional.ts";
 import { rank, siteCSV, local, localCount, type Candidate } from "./siting.ts";
@@ -16,30 +18,96 @@ const rows = prepare(data.blocks, data.sites);
 const fmt = (v: number) => v.toLocaleString("en-US");
 const colors = ["#008978", "#d98925", "#e33760", "#7c3aed"];
 function App() {
-  const [regional, showRegion] = useState(location.hash === "#region");
-  const [index, radiusIndex] = useState(1);
-  const [county, focus] = useState("");
-  const [excluded, exclude] = useState("");
+  const [initial] = useState(() => readScenario(location.hash));
+  const [copied, notify] = useState(false);
+  const linkDialog = React.useRef<HTMLDialogElement>(null);
+
+  const [regional, showRegion] = useState(initial.tab === "region");
+  const [index, radiusIndex] = useState(
+    initial.tab === "region" ? region.radii.indexOf(initial.limit) : 1,
+  );
+  const [county, focus] = useState(initial.county);
+  const [excluded, exclude] = useState(
+    initial.tab === "region" ? initial.closed : "",
+  );
   const comparison = useMemo(
     () => compare(index, excluded, county),
     [index, excluded, county],
   );
-  const [equity, view] = useState(false);
-  const [metric, choose] = useState<Metric>("senior");
+  const [equity, view] = useState(initial.tab === "equity");
+  const [metric, choose] = useState<Metric>(initial.metric);
   const [dark, theme] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const [planning, plan] = useState(false);
-  const [pick, pickSite] = useState(0);
-  const [timeMode, setDrive] = useState(true);
+  const [planning, plan] = useState(initial.tab === "sites");
+  const [pick, pickSite] = useState(initial.pick);
+  const [timeMode, setDrive] = useState(
+    initial.drive || initial.tab === "region" || initial.tab === "sites",
+  );
   const drive = !planning && timeMode;
-  const [minutes, setMinutes] = useState(15);
-  const [miles, setMiles] = useState(5);
+  const [minutes, setMinutes] = useState(initial.drive ? initial.limit : 15);
+  const [miles, setMiles] = useState(
+    !initial.drive && initial.tab !== "region" ? initial.limit : 5,
+  );
   const radius = drive ? minutes : miles,
     setRadius = drive ? setMinutes : setMiles;
   const unit = drive ? "min" : "mi";
-  const [closure, setClosed] = useState(""),
+  const [closure, setClosed] = useState(
+      initial.tab === "region" ? "" : initial.closed,
+    ),
     dialog = React.useRef<HTMLDialogElement>(null);
   const closed = planning ? "" : closure;
+  const hash = writeScenario({
+    tab: regional
+      ? "region"
+      : planning
+        ? "sites"
+        : equity
+          ? "equity"
+          : "access",
+    drive,
+    limit: regional ? region.radii[index] : radius,
+    county,
+    closed: regional ? excluded : closed,
+    metric,
+    pick,
+  });
+  const shareUrl = location.href.split("#")[0] + hash;
+  React.useEffect(() => {
+    if (location.hash !== hash) history.replaceState(null, "", hash);
+    notify(false);
+  }, [hash]);
+  React.useEffect(() => {
+    function restore() {
+      const s = readScenario(location.hash);
+      showRegion(s.tab === "region");
+      view(s.tab === "equity");
+      plan(s.tab === "sites");
+      if (s.tab === "region") {
+        radiusIndex(region.radii.indexOf(s.limit));
+        focus(s.county);
+        exclude(s.closed);
+      } else {
+        if (s.drive) setMinutes(s.limit);
+        else setMiles(s.limit);
+        setDrive(s.drive || s.tab === "sites");
+        setClosed(s.closed);
+        choose(s.metric);
+        pickSite(s.pick);
+      }
+    }
+    window.addEventListener("hashchange", restore);
+    return () => window.removeEventListener("hashchange", restore);
+  }, []);
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      notify(true);
+      setTimeout(() => notify(false), 2200);
+    } catch {
+      linkDialog.current?.showModal();
+      linkDialog.current?.querySelector("input")?.select();
+    }
+  }
   const { total, base, lost, impact, results } = useMemo(
     () => simulate(drive ? timeRows : rows, radius, closed),
     [drive, radius, closed],
@@ -193,7 +261,26 @@ function App() {
             )}
           </svg>
         </button>
-        <button onClick={() => dialog.current?.showModal()}>Methodology</button>
+        <button
+          className="methods"
+          aria-label="Methodology"
+          onClick={() => dialog.current?.showModal()}
+        >
+          <span>Methodology</span>
+          <b aria-hidden="true">ⓘ</b>
+        </button>
+        {location.protocol !== "file:" && (
+          <button
+            className="copyLink"
+            title="Copy scenario link"
+            aria-label="Copy scenario link"
+            onClick={copyLink}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24">
+              <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19" />
+            </svg>
+          </button>
+        )}
         <button className="dark" onClick={download}>
           <svg width="17" height="17" viewBox="0 0 20 20">
             <path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4" />
@@ -207,6 +294,22 @@ function App() {
                 : "Export CSV"}
         </button>
       </header>
+      {copied && (
+        <div role="status" className="toast">
+          Scenario link copied
+        </div>
+      )}
+      <dialog ref={linkDialog}>
+        <button onClick={() => linkDialog.current?.close()}>Close</button>
+        <h2>Copy scenario link</h2>
+        <input
+          aria-label="Scenario link"
+          readOnly
+          style={{ width: "100%" }}
+          value={shareUrl}
+          onFocus={(e) => e.target.select()}
+        />
+      </dialog>
       {regional ? (
         <Region
           model={comparison}
@@ -305,7 +408,7 @@ function App() {
             </div>
             {planning ? (
               <>
-                <h3>Top sites by added coverage</h3>
+                <h3 className="siteHeading">Top sites by added coverage</h3>
                 {ranked.slice(0, 5).map((c, i) => (
                   <button
                     className="row option8"
@@ -395,7 +498,7 @@ function App() {
                 ))}
               </>
             )}
-            <p className="sourceNote">
+            <p className="sourceNote hospitalNote">
               <b>H · {localCount} in Denton County</b> · {19 - localCount}{" "}
               outside
               <br />

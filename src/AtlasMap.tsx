@@ -184,6 +184,7 @@ export default function AtlasMap({
   impact,
   onFailure,
 }: Props) {
+  const rendered = useRef(results);
   const host = useRef<HTMLDivElement>(null),
     map = useRef<GLMap | null>(null);
   const [ready, loaded] = useState(false),
@@ -412,8 +413,11 @@ export default function AtlasMap({
   }, []);
   useEffect(() => {
     const m = map.current;
-    if (m && ready)
+    if (!m || !ready || rendered.current === results) return;
+    // Coordinates and feature order are fixed. Only classification affects point rendering.
+    if (results.some((r, i) => r.state !== rendered.current[i].state))
       (m.getSource("blocks") as GeoJSONSource).setData(points(results));
+    rendered.current = results;
   }, [results, ready]);
   useEffect(() => {
     const m = map.current;
@@ -512,7 +516,7 @@ export default function AtlasMap({
     });
     m.setFilter("blocks", analysis ? [">", ["get", "status"], 0] : null);
     inspectBlock(null);
-  }, [analysis, ready]);
+  }, [analysis?.metric, ready]);
   useEffect(() => {
     if (ready && map.current?.getLayer("tract-focus"))
       map.current.setFilter("tract-focus", ["==", ["get", "id"], tract]);

@@ -703,3 +703,95 @@ header nav button[aria-pressed="true"] {
   background: #7750ef18;
   color: var(--green);
 }
+.shell .methods span {
+  padding: 0;
+  border: none;
+  color: inherit;
+}
+.shell .methods b {
+  display: none;
+}
+.shell header .copyLink {
+  padding: 9px;
+  color: var(--green);
+}
+.toast {
+  position: fixed;
+  top: 75px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #123b44;
+  color: white;
+  padding: 12px 18px;
+  z-index: 1000;
+  border-radius: 18px;
+  white-space: nowrap;
+}
+.shell header button:focus-visible,
+.shell aside button:focus-visible {
+  outline: 3px solid #16a998;
+  outline-offset: 2px;
+}
+@media (max-width: 1080px) {
+  .shell header .methods b {
+    display: block;
+    font-size: 20px;
+  }
+  .shell header .methods span {
+    display: none;
+  }
+  .shell header .methods {
+    padding: 6px;
+  }
+}
+@media (max-width: 840px) {
+  .shell header {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: var(--panel);
+    backdrop-filter: blur(18px);
+  }
+  .shell header nav button {
+    min-height: 36px;
+  }
+  .shell main:not(.dfw) .tabs:not(.method) ~ * {
+    order: 3;
+  }
+  .shell main:not(.dfw) article {
+    order: 2;
+    margin-top: 12px;
+  }
+  .shell main:not(.dfw) .hospitalNote {
+    padding-bottom: 20px;
+  }
+  .shell .toast {
+    top: 105px;
+  }
+  .shell .mode,
+  .shell header .copyLink {
+    padding: 6px;
+  }
+  .shell .dfw .areaList {
+    margin-top: 4px;
+  }
+}
+@media (max-width: 390px) {
+  .shell header b {
+    font-size: 15px;
+    gap: 4px;
+  }
+  .shell header .dark {
+    padding: 8px;
+    font-size: 11px;
+  }
+  .shell header .atlasLogo {
+    width: 24px;
+    height: 24px;
+  }
+  .shell header .mode,
+  .shell header .methods,
+  .shell header .copyLink {
+    padding: 4px;
+  }
+}
