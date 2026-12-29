@@ -13,7 +13,7 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-Open the localhost URL printed by Vite. For a portable offline copy run `npm.cmd run build` and open dist/index.html. Both data snapshots are checked in. No database or routing server is needed for the dashboard.
+Open the localhost URL printed by Vite. For a portable offline copy run `npm.cmd run build` and open dist/index.html. All data snapshots are checked in. No database or routing server is needed for the dashboard.
 
 ## Explore the map
 Search the ten labeled places or 19 hospital records. Select a marker to see its potential impact. Choose **Simulate closure** to update the coverage percentage. **Reset** restores all hospitals. The menu also exposes overlapping sites. Use **Layers** to hide blocks or hospitals and inspect the basemap. With WebGL disabled, a simplified SVG map retains the sidebar simulation and CSV export.
@@ -48,3 +48,7 @@ Audit campus entrances, specialty facilities, adjacent counties and points with 
 ## Optional PostGIS analysis
 
 See [the database guide](db/README.md) for local Docker setup, spatial SQL, straight-line scenario validation and tract-level reports.
+
+## Equity view
+
+Compare access across 193 tracts by income, vehicle availability, age or disability. See [sources, interpretation and rebuild instructions](pipeline/EQUITY.md).

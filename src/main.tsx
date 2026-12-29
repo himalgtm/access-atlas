@@ -1,3 +1,5 @@
+import { analyze, tractCSV, type Metric } from "./equity.ts";
+import { EquityPanel } from "./EquityPanel.tsx";
 import atlasLogo from "./atlas.svg?inline";
 import { timeRows, snap, siteSnap, roadDate } from "./travel.ts";
 import AtlasMap from "./AtlasMap";
@@ -11,6 +13,8 @@ const rows = prepare(data.blocks, data.sites);
 const fmt = (v: number) => v.toLocaleString("en-US");
 const colors = ["#008978", "#d98925", "#e33760"];
 function App() {
+  const [equity, view] = useState(false);
+  const [metric, choose] = useState<Metric>("senior");
   const [dark, theme] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [drive, setDrive] = useState(true);
@@ -25,6 +29,10 @@ function App() {
     () => simulate(drive ? timeRows : rows, radius, closed),
     [drive, radius, closed],
   );
+  const analysis = useMemo(
+    () => (equity ? analyze(results, metric) : null),
+    [equity, results, metric],
+  );
   const paths = useMemo(() => {
     if (!fallback) return [];
     const parts = ["", "", ""];
@@ -36,34 +44,43 @@ function App() {
   );
   const selected = sorted.find((s) => s.id === closed);
   function download() {
-    const csv = [
-      `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
-        (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
-      ...results.map((r, i) =>
-        [
-          r.id,
-          r.pop,
-          radius,
-          closed,
-          r.first.id,
-          r.first.cost.toFixed(4),
-          r.nearest.id,
-          r.nearest.cost.toFixed(4),
-          ["inside", "outside", "lost"][r.state],
-          ...(drive
-            ? [
-                snap[i],
-                siteSnap[data.sites.findIndex((s) => s.id === r.nearest.id)],
-                roadDate,
-              ]
-            : []),
-        ].join(","),
-      ),
-    ].join("\n");
+    const csv = analysis
+      ? tractCSV(analysis, unit, radius, closed)
+      : [
+          `block_geoid,pop2020,threshold_${unit},excluded_cms,baseline_cms,baseline_${unit},scenario_cms,scenario_${unit},status` +
+            (drive ? ",origin_snap_m,scenario_site_snap_m,osm_date" : ""),
+          ...results.map((r, i) =>
+            [
+              r.id,
+              r.pop,
+              radius,
+              closed,
+              r.first.id,
+              r.first.cost.toFixed(4),
+              r.nearest.id,
+              r.nearest.cost.toFixed(4),
+              ["inside", "outside", "lost"][r.state],
+              ...(drive
+                ? [
+                    snap[i],
+                    siteSnap[
+                      data.sites.findIndex((s) => s.id === r.nearest.id)
+                    ],
+                    roadDate,
+                  ]
+                : []),
+            ].join(","),
+          ),
+        ].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download =
-      "Denton-" + radius + unit + "-" + (closed || "baseline") + ".csv";
+      (analysis ? "Denton-tracts-" + metric + "-" : "Denton-") +
+      radius +
+      unit +
+      "-" +
+      (closed || "baseline") +
+      ".csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -76,7 +93,14 @@ function App() {
           <img className="atlasLogo" alt="" src={atlasLogo} />
           AccessAtlas
         </b>
-        <span>Hospital access</span>
+        <nav aria-label="Analysis view">
+          <button aria-pressed={!equity} onClick={() => view(false)}>
+            Access
+          </button>
+          <button aria-pressed={equity} onClick={() => view(true)}>
+            Equity
+          </button>
+        </nav>
         <button
           aria-label="Dark mode"
           aria-pressed={dark}
@@ -99,7 +123,7 @@ function App() {
           <svg width="17" height="17" viewBox="0 0 20 20">
             <path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4" />
           </svg>
-          Export CSV
+          {equity ? "Tract CSV" : "Export CSV"}
         </button>
       </header>
       <main>
@@ -119,26 +143,34 @@ function App() {
               Straight line
             </button>
           </div>
-          <section aria-live="polite">
-            <div className="heading">
-              Residents within {radius} {unit}
-            </div>
-            <strong>
-              {pct >= 99.95 && pct < 100
-                ? pct.toFixed(2) === "100.00"
-                  ? ">99.99"
-                  : pct.toFixed(2)
-                : pct.toFixed(1)}
-              <sup>%</sup>
-            </strong>
-            <div className="bar">
-              <div style={{ width: pct + "%" }} />
-              <div style={{ width: (lost * 100) / total + "%" }} />
-            </div>
-            <p>
-              {fmt(base - lost)} of {fmt(total)} residents
-            </p>
-          </section>
+          {analysis ? (
+            <EquityPanel
+              analysis={analysis}
+              choose={choose}
+              limit={radius + " " + unit}
+            />
+          ) : (
+            <section aria-live="polite">
+              <div className="heading">
+                Residents within {radius} {unit}
+              </div>
+              <strong>
+                {pct >= 99.95 && pct < 100
+                  ? pct.toFixed(2) === "100.00"
+                    ? ">99.99"
+                    : pct.toFixed(2)
+                  : pct.toFixed(1)}
+                <sup>%</sup>
+              </strong>
+              <div className="bar">
+                <div style={{ width: pct + "%" }} />
+                <div style={{ width: (lost * 100) / total + "%" }} />
+              </div>
+              <p>
+                {fmt(base - lost)} of {fmt(total)} residents
+              </p>
+            </section>
+          )}
           <h3>{drive ? "Estimated drive time" : "Straight-line radius"}</h3>
           <div className="tabs">
             <div
@@ -216,6 +248,7 @@ function App() {
           <FallbackMap paths={paths} closed={closed} change={setClosed} />
         ) : (
           <AtlasMap
+            analysis={analysis}
             dark={dark}
             results={results}
             closed={closed}
@@ -230,6 +263,23 @@ function App() {
       <dialog ref={dialog}>
         <button onClick={() => dialog.current?.close()}>Close</button>
         <h2>How coverage is measured</h2>
+        <p>
+          Equity mode ranks 193 tracts by the selected 2020–24 American
+          Community Survey estimate and splits them into four groups of 49, 48,
+          48 and 48 tracts. Ties are ordered by GEOID. Darker shading means a
+          higher indicator value. The percentage is the share of all 2020
+          residents in each group who fall outside the selected limit, including
+          closure losses.
+        </p>
+        <p>
+          Vehicle availability is measured for households, disability for
+          civilian noninstitutionalized residents, and age for all residents.
+          Income is the household median in 2024 dollars, capped at $250,000+.
+          These are neighborhood estimates with sampling uncertainty. They
+          cannot identify individual circumstances or demonstrate causation.
+          Drive times assume car access even in areas with low vehicle
+          availability.
+        </p>
         <p>
           Each dot represents one populated 2020 census block. All residents are
           assigned to its Census internal point. The percentage weights blocks
@@ -299,7 +349,7 @@ function FallbackMap({
   return (
     <article>
       <div className="caption">
-        <b>Basic map · WebGL unavailable</b>
+        <b>Basic access map · WebGL unavailable</b>
         <span>2020 Census · {fmt(rows.length)} populated blocks</span>
       </div>
       <div className="tools">

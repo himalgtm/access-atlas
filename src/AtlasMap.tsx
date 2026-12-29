@@ -1,3 +1,4 @@
+import { type Analysis, titles, indicators, label, palette } from "./equity.ts";
 import type * as GeoJSON from "geojson";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,6 +26,7 @@ const choices: Array<(typeof places)[number] | (typeof sites)[number]> = [
 const coords = data.blocks.map(([x, y]) => lngLat(+x, +y));
 type Results = ReturnType<typeof simulate>["results"];
 type Props = {
+  analysis: Analysis | null;
   results: Results;
   closed: string;
   dark: boolean;
@@ -169,6 +171,7 @@ function fit(map: GLMap, duration = 550) {
   );
 }
 export default function AtlasMap({
+  analysis,
   results,
   closed,
   dark,
@@ -193,6 +196,8 @@ export default function AtlasMap({
   const [query, search] = useState(""),
     [inspect, open] = useState("");
   const [block, inspectBlock] = useState<number | null>(null);
+  const [tract, selectTract] = useState("");
+  const current = analysis?.index.get(tract);
   const detail = block === null ? null : results[block];
   useEffect(() => {
     if (!ready || block === null || !visible.blocks || !map.current) return;
@@ -216,6 +221,7 @@ export default function AtlasMap({
   function focus(s: (typeof choices)[number]) {
     search("");
     toggle(false);
+    selectTract("");
     inspectBlock(null);
     open("id" in s ? s.id : "");
     map.current?.flyTo({
@@ -264,7 +270,11 @@ export default function AtlasMap({
     m.on("click", (e) => {
       if (m.getLayer("blocks")) {
         const hit = m.queryRenderedFeatures(e.point, { layers: ["blocks"] })[0];
-        inspectBlock(hit ? Number(hit.properties.idx) : null);
+        const area = m.getLayer("tract-fill")
+          ? m.queryRenderedFeatures(e.point, { layers: ["tract-fill"] })[0]
+          : null;
+        selectTract(area?.properties?.id ?? "");
+        inspectBlock(!area && hit ? Number(hit.properties.idx) : null);
       }
       open("");
       toggle(false);
@@ -317,6 +327,39 @@ export default function AtlasMap({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
+    if (!m.getSource("tracts")) {
+      m.addSource("tracts", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      m.addLayer(
+        {
+          id: "tract-fill",
+          type: "fill",
+          source: "tracts",
+          paint: { "fill-color": ["get", "shade"], "fill-opacity": 0.84 },
+        },
+        "boundary",
+      );
+      m.addLayer(
+        {
+          id: "tract-edge",
+          type: "line",
+          source: "tracts",
+          paint: { "line-color": "#ffffff", "line-width": 0.8 },
+        },
+        "boundary",
+      );
+      m.addLayer(
+        {
+          id: "tract-focus",
+          type: "line",
+          source: "tracts",
+          paint: { "line-color": "#102b3b", "line-width": 3 },
+        },
+        "blocks",
+      );
+    }
     const contrast = dark || base === "satellite";
     m.setPaintProperty(
       "land",
@@ -356,6 +399,25 @@ export default function AtlasMap({
           visible.labels && base !== "streets" ? "" : "none"),
     );
   }, [base, visible, dark, ready, closed, inspect]);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m?.getSource("tracts")) return;
+    const features: GeoJSON.Feature[] = (analysis?.rows ?? []).map((t) => ({
+      type: "Feature",
+      geometry: t.geometry as GeoJSON.Geometry,
+      properties: { id: t.id, shade: palette[t.group] },
+    }));
+    (m.getSource("tracts") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features,
+    });
+    m.setFilter("blocks", analysis ? [">", ["get", "status"], 0] : null);
+    inspectBlock(null);
+  }, [analysis, ready]);
+  useEffect(() => {
+    if (ready && map.current?.getLayer("tract-focus"))
+      map.current.setFilter("tract-focus", ["==", ["get", "id"], tract]);
+  }, [tract, ready]);
   return (
     <article
       className={"atlas " + base}
@@ -370,6 +432,7 @@ export default function AtlasMap({
             value={query}
             onFocus={() => {
               toggle(false);
+              selectTract("");
               inspectBlock(null);
               open("");
             }}
@@ -408,6 +471,7 @@ export default function AtlasMap({
           onClick={() => {
             toggle(!layers);
             search("");
+            selectTract("");
             inspectBlock(null);
             open("");
           }}
@@ -445,7 +509,7 @@ export default function AtlasMap({
               />
               {
                 [
-                  "Census blocks",
+                  analysis ? "Blocks outside limit" : "Census blocks",
                   "Hospitals",
                   "City labels",
                   "County boundary",
@@ -467,6 +531,7 @@ export default function AtlasMap({
           title="Fit county"
           aria-label="Fit county"
           onClick={() => {
+            selectTract("");
             inspectBlock(null);
             open("");
             if (map.current) fit(map.current);
@@ -490,34 +555,63 @@ export default function AtlasMap({
           ⛶
         </button>
       </div>
-      {detail && block !== null && !selected && !layers && !query && (
-        <div className="inspect glass">
-          <button aria-label="Close block" onClick={() => inspectBlock(null)}>
+      {current && analysis && !selected && !layers && !query && (
+        <div className="inspect glass tractcard">
+          <button aria-label="Close tract" onClick={() => selectTract("")}>
             ×
           </button>
-          <b>Block {detail.id}</b>
+          <b>Tract {current.name}</b>
           <p>
-            {detail.pop.toLocaleString("en-US")} residents ·{" "}
-            {["Within limit", "Outside limit", "Lost coverage"][detail.state]}
+            {current.outside.toLocaleString("en-US")} of{" "}
+            {current.pop.toLocaleString("en-US")} residents outside {radius}{" "}
+            {unit} · {((current.outside * 100) / current.pop).toFixed(1)}%
           </p>
-          <p>
-            {unit === "min" ? "Quickest modeled trip" : "Nearest site"} ·{" "}
-            {detail.nearest.cost.toFixed(2)} {unit}
-          </p>
-          <b>{sites.find((s) => s.id === detail.nearest.id)?.name}</b>
-          {closed === detail.first.id && (
+          {closed && (
             <p>
-              Before closure · {detail.first.cost.toFixed(2)} {unit}
+              {current.lost.toLocaleString("en-US")} newly outside after closure
             </p>
           )}
-          {unit === "min" && (
-            <p>
-              Block point to road · {snap[block]} m
-              {snap[block] > 500 ? " (low confidence)" : ""}
-            </p>
-          )}
+          {indicators.map((k) => (
+            <div key={k} className={k === analysis.metric ? "active" : ""}>
+              {titles[k]}
+              <b>{label(current, k)}</b>
+            </div>
+          ))}
         </div>
       )}
+      {!analysis &&
+        detail &&
+        block !== null &&
+        !selected &&
+        !layers &&
+        !query && (
+          <div className="inspect glass">
+            <button aria-label="Close block" onClick={() => inspectBlock(null)}>
+              ×
+            </button>
+            <b>Block {detail.id}</b>
+            <p>
+              {detail.pop.toLocaleString("en-US")} residents ·{" "}
+              {["Within limit", "Outside limit", "Lost coverage"][detail.state]}
+            </p>
+            <p>
+              {unit === "min" ? "Quickest modeled trip" : "Nearest site"} ·{" "}
+              {detail.nearest.cost.toFixed(2)} {unit}
+            </p>
+            <b>{sites.find((s) => s.id === detail.nearest.id)?.name}</b>
+            {closed === detail.first.id && (
+              <p>
+                Before closure · {detail.first.cost.toFixed(2)} {unit}
+              </p>
+            )}
+            {unit === "min" && (
+              <p>
+                Block point to road · {snap[block]} m
+                {snap[block] > 500 ? " (low confidence)" : ""}
+              </p>
+            )}
+          </div>
+        )}
       {selected && (
         <div className="inspect glass">
           <button onClick={() => open("")} aria-label="Close hospital">
@@ -535,6 +629,7 @@ export default function AtlasMap({
             className="dark"
             onClick={() => {
               change(selected.id === closed ? "" : selected.id);
+              selectTract("");
               inspectBlock(null);
               open("");
             }}
@@ -554,7 +649,29 @@ export default function AtlasMap({
           Tiles unavailable · Use county map
         </button>
       )}
-      {visible.blocks && (
+      {analysis && (
+        <div className="tractKey glass">
+          <b>{titles[analysis.metric]}</b>
+          <div>
+            Low{" "}
+            {palette.map((c) => (
+              <em key={c} style={{ background: c }} />
+            ))}{" "}
+            High
+          </div>
+          {visible.blocks && (
+            <div>
+              <em style={{ background: "#df8a25" }} /> Outside {radius} {unit}
+              {closed && (
+                <>
+                  <em style={{ background: "#e6335b" }} /> Lost
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {!analysis && visible.blocks && (
         <div className="legend glass">
           <span>
             Within {radius} {unit}

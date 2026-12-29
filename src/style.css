@@ -574,3 +574,128 @@ dialog a {
     height: 27px;
   }
 }
+header nav {
+  margin-right: auto;
+  display: flex;
+  border-radius: 12px;
+  padding: 3px;
+  background: #7f929c1c;
+  gap: 2px;
+}
+header nav button {
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 9px;
+}
+header nav button[aria-pressed="true"] {
+  background: var(--panel);
+  box-shadow: 0 1px 4px #0719341f;
+  color: var(--green);
+}
+.comparison .select {
+  font-size: 13px;
+}
+.comparison h3 {
+  margin-bottom: 0;
+}
+.comparison p {
+  margin-top: 5px;
+  font-size: 12px;
+}
+.groupstat {
+  margin: 10px 0;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.groupstat > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.groupstat b {
+  margin-left: auto;
+}
+.groupstat em,
+.tractKey em {
+  width: 13px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.track {
+  background: #99a5b527;
+  height: 5px;
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 5px 0 0 20px;
+}
+.track > div {
+  background: #d98826;
+  height: 100%;
+  transition: width 0.25s;
+}
+.tractKey {
+  pointer-events: none;
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  text-align: center;
+  padding: 11px 17px;
+  font-size: 12px;
+}
+.tractKey > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+}
+.tractKey em {
+  width: 28px;
+}
+.tractKey > div:last-child:not(:nth-child(2)) em {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-left: 6px;
+}
+.tractcard > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 9px;
+  font-size: 12px;
+}
+.tractcard .active {
+  font-weight: 650;
+  color: var(--green);
+}
+@media (max-width: 840px) {
+  .shell header {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    row-gap: 8px;
+  }
+  .shell header nav {
+    order: 5;
+    width: 100%;
+    margin: 0;
+  }
+  .shell header nav button {
+    flex: 1;
+    justify-content: center;
+    font-size: 13px;
+  }
+  .tractKey {
+    bottom: 36px;
+    font-size: 11px;
+    padding: 8px 12px;
+  }
+  .tractcard > div {
+    font-size: 10px;
+  }
+}
