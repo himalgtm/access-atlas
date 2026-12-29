@@ -3,3 +3,6 @@ dist/
 raw/
 .venv/
 __pycache__/
+
+# Local PostGIS state and generated reports
+.atlas-db/

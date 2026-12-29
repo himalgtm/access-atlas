@@ -1,0 +1,23 @@
+name: access-atlas
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_DB: accessatlas
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets:
+      - database_password
+    volumes:
+      - spatial_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "atlas", "-d", "accessatlas"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+secrets:
+  database_password:
+    file: ./.atlas-db/password
+volumes:
+  spatial_data:

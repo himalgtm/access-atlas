@@ -1,3 +1,4 @@
+import AtlasMap from "./AtlasMap";
 import license from "./Inter-LICENSE.txt?raw";
 import React, { useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,8 @@ const rows = prepare(data.blocks, data.sites);
 const fmt = (v: number) => v.toLocaleString("en-US");
 const colors = ["#008978", "#d98925", "#e33760"];
 function App() {
+  const [dark, theme] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const [radius, setRadius] = useState(5),
     [closed, setClosed] = useState(""),
     dialog = React.useRef<HTMLDialogElement>(null);
@@ -16,10 +19,11 @@ function App() {
     [radius, closed],
   );
   const paths = useMemo(() => {
+    if (!fallback) return [];
     const parts = ["", "", ""];
     for (const r of results) parts[r.state] += "M" + r.x + " " + r.y + "h.01";
     return parts;
-  }, [results]);
+  }, [results, fallback]);
   const sorted = [...data.sites].sort(
     (a, b) => (impact[b.id] || 0) - (impact[a.id] || 0),
   );
@@ -50,12 +54,29 @@ function App() {
   const pct = ((base - lost) * 100) / total;
   const radii = [3, 5, 10, 15];
   return (
-    <>
+    <div className={dark ? "shell night" : "shell"}>
       <header>
         <b>
           <i>+</i>AccessAtlas
         </b>
         <span>Hospital access</span>
+        <button
+          aria-label="Dark mode"
+          aria-pressed={dark}
+          onClick={() => theme(!dark)}
+          className="mode"
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24">
+            {dark ? (
+              <>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+              </>
+            ) : (
+              <path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z" />
+            )}
+          </svg>
+        </button>
         <button onClick={() => dialog.current?.showModal()}>Methodology</button>
         <button className="dark" onClick={download}>
           <svg width="17" height="17" viewBox="0 0 20 20">
@@ -145,7 +166,19 @@ function App() {
             </button>
           ))}
         </aside>
-        <CountyMap paths={paths} closed={closed} change={setClosed} />
+        {fallback ? (
+          <FallbackMap paths={paths} closed={closed} change={setClosed} />
+        ) : (
+          <AtlasMap
+            dark={dark}
+            results={results}
+            closed={closed}
+            change={setClosed}
+            radius={radius}
+            impact={impact}
+            onFailure={setFallback}
+          />
+        )}
       </main>
       <dialog ref={dialog}>
         <button onClick={() => dialog.current?.close()}>Close</button>
@@ -172,15 +205,20 @@ function App() {
           response or availability of appropriate care. For planning research
           only.
         </p>
+        <p>
+          Search covers ten mapped places and the 19 hospital records. The
+          county view works offline. Streets and satellite use third-party
+          tiles, which receive the viewed area. Satellite imagery dates to 2020.
+        </p>
         <details>
           <summary>Inter font license</summary>
           <pre style={{ whiteSpace: "pre-wrap" }}>{license}</pre>
         </details>
       </dialog>
-    </>
+    </div>
   );
 }
-function CountyMap({
+function FallbackMap({
   paths,
   closed,
   change,
@@ -206,7 +244,7 @@ function CountyMap({
   return (
     <article>
       <div className="caption">
-        <b>Population by census block</b>
+        <b>Basic map · WebGL unavailable</b>
         <span>2020 Census · {fmt(rows.length)} populated blocks</span>
       </div>
       <div className="tools">

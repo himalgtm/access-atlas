@@ -1,0 +1,428 @@
+.shell {
+  --panel: #ffffffef;
+  --ink: #1d303e;
+  --muted: #49606d;
+}
+.shell.night {
+  --panel: #192935f5;
+  --ink: #edf6fa;
+  --muted: #bfd0dc;
+  --gray: #aec4cf;
+  --green: #60ddc4;
+  --line: #354652;
+  color: var(--ink);
+  background: #12202a;
+  color-scheme: dark;
+}
+.shell .mode {
+  font-size: 21px;
+  padding: 6px 10px;
+}
+.shell header b {
+  margin-right: 0;
+}
+.night .dark,
+.night .dark:hover {
+  color: #12202a;
+  background: #69dec5;
+}
+.night header,
+.night aside,
+.night dialog,
+.night .tabs div {
+  background: #182731;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.night header button:not(.dark),
+.night .row,
+.night .tabs button,
+.night .select {
+  color: var(--ink);
+}
+.night .tabs,
+.night button:hover:not(.hospital, .dark) {
+  background: #30424e;
+}
+.night .tabs button[aria-pressed="true"] {
+  color: #69dec5;
+}
+.night section {
+  background: #183f40;
+  color: #8bf1de;
+}
+.night section p {
+  color: #bae1de;
+}
+.night .select {
+  border-color: #485965;
+}
+.night .notice,
+.night .row[aria-pressed="true"] {
+  background: #493042;
+  color: #ffadc4;
+}
+.shell .atlas {
+  background: #e8efed;
+  isolation: isolate;
+}
+.shell .atlas.expanded,
+.shell .atlas:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  width: 100vw;
+  height: 100dvh;
+}
+.atlas .gl {
+  position: absolute;
+  inset: 0;
+  font-family: inherit;
+}
+.atlas .glass {
+  background: var(--panel);
+  box-shadow:
+    0 3px 16px #182d3c17,
+    0 1px 3px #182d3c0e;
+  backdrop-filter: blur(18px);
+  border: 1px solid #889aab30;
+  border-radius: 16px;
+  color: var(--ink);
+}
+.maphead {
+  position: absolute;
+  inset: 18px 20px auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+  z-index: 4;
+  pointer-events: none;
+}
+.maphead > * {
+  pointer-events: auto;
+}
+.finder {
+  position: relative;
+  display: flex;
+  width: min(310px, 65%);
+  align-items: center;
+}
+.finder input {
+  padding: 13px 12px 13px 39px;
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  background: none;
+  border: none;
+  border-radius: 16px;
+  color: var(--ink);
+  letter-spacing: inherit;
+}
+.finder input::placeholder {
+  color: var(--muted);
+}
+.finder:before,
+.finder:after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.finder:before {
+  left: 15px;
+  width: 11px;
+  height: 11px;
+  border: 1.8px solid var(--muted);
+  border-radius: 50%;
+  margin-top: -3px;
+}
+.finder:after {
+  left: 26px;
+  width: 6px;
+  height: 2px;
+  background: var(--muted);
+  transform: translateY(5px) rotate(45deg);
+}
+.atlas .layerbtn {
+  gap: 8px;
+  padding: 13px 16px;
+}
+.sheet,
+.matches,
+.zoom,
+.inspect,
+.legend,
+.credit,
+.tileError {
+  position: absolute;
+  z-index: 2;
+}
+.matches {
+  top: calc(100% + 6px);
+  width: 100%;
+  padding: 6px;
+  max-height: min(300px, 40vh);
+  overflow: auto;
+}
+.matches button {
+  color: var(--ink);
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.atlas .zoom {
+  right: 20px;
+  top: 78px;
+  padding: 3px;
+}
+.zoom button {
+  font-size: 22px;
+  justify-content: center;
+  padding: 0;
+  color: var(--ink);
+  height: 38px;
+  width: 38px;
+  font-weight: 450;
+}
+.atlas .sheet {
+  right: 20px;
+  top: 76px;
+  z-index: 3;
+  width: 275px;
+  padding: 17px;
+}
+.bases {
+  display: flex;
+  margin: 10px 0 14px;
+  background: #94a3b622;
+  border-radius: 11px;
+  padding: 3px;
+}
+.bases button {
+  justify-content: center;
+  flex: 1;
+  text-transform: capitalize;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 9px 5px;
+}
+.bases button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--green);
+  box-shadow: 0 1px 4px #0001;
+}
+.sheet label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.sheet input {
+  accent-color: #008978;
+  width: 16px;
+  height: 16px;
+}
+.atlas .inspect {
+  left: 20px;
+  top: 78px;
+  width: min(290px, calc(100% - 95px));
+  padding: 17px;
+}
+.inspect button:first-child {
+  float: right;
+  font-size: 20px;
+  padding: 0 5px;
+}
+.inspect .dark {
+  margin-top: 12px;
+  justify-content: center;
+  width: 100%;
+}
+.atlas .hospital {
+  padding: 0;
+  width: 25px;
+  height: 25px;
+  border-radius: 100%;
+  background: #143a50;
+  color: white;
+  box-shadow: 0 1px 6px #10324c45;
+  border: 2.5px solid white;
+  transition: none;
+  justify-content: center;
+}
+.hospital:after,
+.hospital:before {
+  content: "";
+  background: white;
+  position: absolute;
+  width: 12px;
+  height: 2.5px;
+  border-radius: 3px;
+}
+.hospital:after {
+  rotate: 90deg;
+}
+.atlas .hospital.excluded {
+  background: #e6335b;
+  z-index: 2;
+}
+.excluded:before {
+  rotate: 45deg;
+}
+.excluded:after {
+  rotate: -45deg;
+}
+.atlas .hospital:is(:hover, :focus, .chosen) {
+  outline: 5px solid #147fc958;
+  z-index: 3;
+}
+.atlas .place {
+  pointer-events: none;
+  color: #273c4c;
+  text-shadow:
+    0 0 4px white,
+    0 0 4px white,
+    0 0 4px white;
+  font-size: 14px;
+  font-weight: 650;
+}
+.night .place,
+.satellite .place {
+  color: white;
+  text-shadow:
+    0 0 4px black,
+    0 0 4px black;
+}
+.legend {
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-weight: 530;
+}
+.legend span:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: #008976;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+.legend span:nth-child(2):before {
+  background: #df8a25;
+}
+.legend span:nth-child(3):before {
+  background: #e6335b;
+}
+.credit {
+  right: 0;
+  bottom: 0;
+  font-size: 10px;
+  color: #203342;
+  background: #fffe;
+  padding: 3px 6px;
+  max-width: 75%;
+  text-align: right;
+}
+.credit a {
+  color: inherit;
+}
+.tileError {
+  left: 12px;
+  bottom: 90px;
+}
+.atlas .maplibregl-ctrl-scale {
+  color: #1a3547;
+  background: #fffd;
+  border-color: #1a3547;
+}
+@media (max-width: 840px) {
+  .shell header b {
+    margin-right: auto;
+  }
+  .maphead {
+    inset: 9px 9px auto;
+  }
+  .atlas .zoom,
+  .atlas .sheet {
+    top: 63px;
+    right: 9px;
+  }
+  .atlas .inspect {
+    top: 63px;
+    left: 9px;
+  }
+  .atlas .place {
+    font-size: 11px;
+  }
+  .atlas .layerbtn,
+  .atlas .finder input {
+    font-size: 12px;
+  }
+  .atlas .layerbtn {
+    padding: 12px;
+  }
+  .atlas .hospital {
+    width: 21px;
+    height: 21px;
+  }
+  .atlas .legend {
+    font-size: 11px;
+    gap: 10px;
+    bottom: 42px;
+    padding: 9px;
+  }
+  .atlas .credit {
+    font-size: 9px;
+  }
+  .shell .mode {
+    padding: 4px;
+  }
+}
+@media (max-width: 380px) {
+  .shell header b {
+    font-size: 15px;
+  }
+  .shell header button {
+    font-size: 11px;
+    padding: 8px 5px;
+  }
+}
+.atlas .hospital {
+  transition: none !important;
+}
+.night .atlas .legend span:before,
+.satellite .legend span:before {
+  background: #49e4c0;
+}
+.night .atlas .legend span:nth-child(2):before,
+.satellite .legend span:nth-child(2):before {
+  background: #ffbc5a;
+}
+.night .atlas .legend span:nth-child(3):before,
+.satellite .legend span:nth-child(3):before {
+  background: #ff577d;
+}
+@media (max-width: 500px) {
+  .atlas .inspect {
+    font-size: 12px;
+    padding: 12px;
+  }
+  .inspect p {
+    font-size: 12px;
+    margin-top: 5px;
+  }
+  .inspect .dark {
+    margin-top: 6px;
+    padding: 8px;
+  }
+  .atlas .legend {
+    pointer-events: none;
+  }
+}

@@ -1,0 +1,527 @@
+import type * as GeoJSON from "geojson";
+import { useEffect, useRef, useState } from "react";
+import {
+  Map as GLMap,
+  Marker,
+  ScaleControl,
+  type StyleSpecification,
+  type GeoJSONSource,
+} from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import data from "./data.json";
+import { lngLat, lines } from "./coordinates.ts";
+import type { simulate } from "./model.ts";
+import "./atlas.css";
+const sites = data.sites.map((s) => ({ ...s, point: lngLat(s.x, s.y) }));
+const places = data.labels.map(([name, x, y]) => ({
+  name: String(name),
+  point: lngLat(+x, +y),
+}));
+const choices: Array<(typeof places)[number] | (typeof sites)[number]> = [
+  ...places,
+  ...sites,
+];
+const coords = data.blocks.map(([x, y]) => lngLat(+x, +y));
+type Results = ReturnType<typeof simulate>["results"];
+type Props = {
+  results: Results;
+  closed: string;
+  dark: boolean;
+  change: (id: string) => void;
+  radius: number;
+  impact: Record<string, number>;
+  onFailure: (v: boolean) => void;
+};
+function points(rows: Results): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  return {
+    type: "FeatureCollection",
+    features: rows.map((r, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: coords[i] },
+      properties: { status: r.state },
+    })),
+  };
+}
+function style(rows: Results): StyleSpecification {
+  const border = lines(data.border),
+    water = lines(data.water).filter((r) => r.length >= 4);
+  return {
+    version: 8,
+    sources: {
+      streets: {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 19,
+      },
+      satellite: {
+        type: "raster",
+        tiles: [
+          "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg",
+        ],
+        tileSize: 256,
+        maxzoom: 14,
+      },
+      county: {
+        type: "geojson",
+        data: { type: "Polygon", coordinates: border },
+      },
+      water: {
+        type: "geojson",
+        data: { type: "MultiPolygon", coordinates: water.map((r) => [r]) },
+      },
+      roads: {
+        type: "geojson",
+        data: { type: "MultiLineString", coordinates: lines(data.roads) },
+      },
+      blocks: { type: "geojson", data: points(rows) },
+    },
+    layers: [
+      {
+        id: "land",
+        type: "background",
+        paint: { "background-color": "#e9f0ed" },
+      },
+      {
+        id: "paper",
+        type: "fill",
+        source: "county",
+        paint: { "fill-color": "#fffdf7" },
+      },
+      {
+        id: "water",
+        type: "fill",
+        source: "water",
+        paint: { "fill-color": "#add9ed" },
+      },
+      {
+        id: "roads",
+        type: "line",
+        source: "roads",
+        paint: {
+          "line-color": "#d2cec5",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 14, 5],
+        },
+      },
+      {
+        id: "streets",
+        type: "raster",
+        source: "streets",
+        layout: { visibility: "none" },
+        paint: { "raster-opacity": 0.85, "raster-saturation": -0.42 },
+      },
+      {
+        id: "satellite",
+        type: "raster",
+        source: "satellite",
+        layout: { visibility: "none" },
+      },
+      {
+        id: "boundary",
+        type: "line",
+        source: "county",
+        paint: {
+          "line-color": "#567876",
+          "line-width": 1.4,
+          "line-dasharray": [5, 2],
+        },
+      },
+      {
+        id: "blocks",
+        type: "circle",
+        source: "blocks",
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            7,
+            1.25,
+            10,
+            2.5,
+            14,
+            6,
+          ],
+          "circle-opacity": 0.84,
+          "circle-color": [
+            "match",
+            ["get", "status"],
+            0,
+            "#008976",
+            1,
+            "#df8a25",
+            "#ef335c",
+          ],
+        },
+      },
+    ],
+  };
+}
+function fit(map: GLMap, duration = 550) {
+  map.fitBounds(
+    [
+      [-97.405, 32.98],
+      [-96.826, 33.436],
+    ],
+    { padding: { top: 76, bottom: 88, left: 24, right: 24 }, duration },
+  );
+}
+export default function AtlasMap({
+  results,
+  closed,
+  dark,
+  change,
+  radius,
+  impact,
+  onFailure,
+}: Props) {
+  const host = useRef<HTMLDivElement>(null),
+    map = useRef<GLMap | null>(null);
+  const [ready, loaded] = useState(false),
+    [base, setBase] = useState("county"),
+    [layers, toggle] = useState(false),
+    [error, warn] = useState(false);
+  const [visible, show] = useState({
+    blocks: true,
+    hospitals: true,
+    labels: true,
+    boundary: true,
+  });
+  const [query, search] = useState(""),
+    [inspect, open] = useState("");
+  const selected = sites.find((s) => s.id === inspect);
+  const marks = useRef<Marker[]>([]),
+    labels = useRef<Marker[]>([]);
+  const matches = choices.filter((s) =>
+    (s.name + ("city" in s ? " " + s.city : ""))
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  function focus(s: (typeof choices)[number]) {
+    search("");
+    toggle(false);
+    open("id" in s ? s.id : "");
+    map.current?.flyTo({
+      offset: map.current.getContainer().clientWidth < 500 ? [0, 45] : [0, 0],
+      center: s.point,
+      zoom: "id" in s ? 13 : 11.5,
+      duration: 720,
+    });
+  }
+  useEffect(() => {
+    let m: GLMap;
+    try {
+      m = new GLMap({
+        container: host.current!,
+        style: style(results),
+        center: [-97.12, 33.2],
+        zoom: 9,
+        minZoom: 6,
+        maxZoom: 17,
+        attributionControl: false,
+        renderWorldCopies: false,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+      });
+    } catch {
+      onFailure(true);
+      return;
+    }
+    map.current = m;
+    m.touchZoomRotate.disableRotation();
+    fit(m, 0);
+    m.addControl(
+      new ScaleControl({ unit: "imperial", maxWidth: 74 }),
+      "bottom-left",
+    );
+    m.on("error", (event) => {
+      if (
+        ("sourceId" in event &&
+          ["satellite", "streets"].includes(String(event.sourceId))) ||
+        /tile.openstreetmap|tiles.maps.eox/.test(event.error.message)
+      )
+        warn(true);
+    });
+    m.on("load", () => loaded(true));
+    m.on("click", () => {
+      open("");
+      toggle(false);
+      search("");
+    });
+    labels.current = places.map((s) => {
+      const el = document.createElement("span");
+      el.className = "place";
+      el.textContent = s.name;
+      return new Marker({ element: el, offset: [0, -16] })
+        .setLngLat(s.point)
+        .addTo(m);
+    });
+    marks.current = sites.map((s) => {
+      const el = document.createElement("button");
+      el.className = "hospital";
+      el.title = s.name;
+      el.setAttribute("aria-label", s.name);
+      el.onclick = (e) => {
+        e.stopPropagation();
+        focus(s);
+      };
+      return new Marker({ element: el }).setLngLat(s.point).addTo(m);
+    });
+    let narrow = host.current!.clientWidth < 500;
+    const watch = new ResizeObserver(() => {
+      m.resize();
+      const next = m.getContainer().clientWidth < 500;
+      if (
+        next !== narrow &&
+        !document.fullscreenElement &&
+        !m.getContainer().closest(".expanded")
+      ) {
+        narrow = next;
+        fit(m, 0);
+      }
+    });
+    watch.observe(host.current!);
+    return () => {
+      watch.disconnect();
+      m.remove();
+      map.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const m = map.current;
+    if (m && ready)
+      (m.getSource("blocks") as GeoJSONSource).setData(points(results));
+  }, [results, ready]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const contrast = dark || base === "satellite";
+    m.setPaintProperty(
+      "land",
+      "background-color",
+      dark ? "#14232d" : "#e8efed",
+    );
+    m.setPaintProperty("paper", "fill-color", dark ? "#213543" : "#fffcf5");
+    m.setPaintProperty("water", "fill-color", dark ? "#0c2335" : "#b3dbef");
+    m.setPaintProperty("roads", "line-color", dark ? "#435464" : "#d6d0c5");
+    m.setPaintProperty(
+      "boundary",
+      "line-color",
+      contrast ? "#c9e7de" : "#688684",
+    );
+    m.setPaintProperty("blocks", "circle-color", [
+      "match",
+      ["get", "status"],
+      0,
+      contrast ? "#49e4c0" : "#008976",
+      1,
+      contrast ? "#ffbc5a" : "#df8a25",
+      contrast ? "#ff577d" : "#e6335b",
+    ]);
+    for (const key of ["streets", "satellite"])
+      m.setLayoutProperty(key, "visibility", base === key ? "visible" : "none");
+    for (const key of ["blocks", "boundary"] as const)
+      m.setLayoutProperty(key, "visibility", visible[key] ? "visible" : "none");
+    marks.current.forEach((mark, i) => {
+      const el = mark.getElement();
+      el.style.display = visible.hospitals ? "" : "none";
+      el.classList.toggle("excluded", sites[i].id === closed);
+      el.classList.toggle("chosen", sites[i].id === inspect);
+    });
+    labels.current.forEach(
+      (l) =>
+        (l.getElement().style.display =
+          visible.labels && base !== "streets" ? "" : "none"),
+    );
+  }, [base, visible, dark, ready, closed, inspect]);
+  return (
+    <article
+      className={"atlas " + base}
+      aria-label="Denton County interactive map"
+    >
+      <div className="gl" ref={host} />
+      <div className="maphead">
+        <div className="finder glass">
+          <input
+            placeholder="Search cities or hospitals"
+            aria-label="Search cities or hospitals"
+            value={query}
+            onFocus={() => {
+              toggle(false);
+              open("");
+            }}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") search("");
+              if (e.key === "Enter" && query.trim() && matches[0])
+                focus(matches[0]);
+            }}
+          />
+          {query && (
+            <button aria-label="Clear search" onClick={() => search("")}>
+              ×
+            </button>
+          )}
+          {query.trim() && (
+            <div className="matches glass">
+              {matches.length ? (
+                matches.map((s) => (
+                  <button
+                    key={"id" in s ? s.id : s.name}
+                    onClick={() => focus(s)}
+                  >
+                    {s.name}
+                  </button>
+                ))
+              ) : (
+                <p>No local matches</p>
+              )}
+            </div>
+          )}
+        </div>
+        <button
+          className="glass layerbtn"
+          aria-expanded={layers}
+          onClick={() => {
+            toggle(!layers);
+            search("");
+            open("");
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 20 20">
+            <path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" />
+          </svg>
+          Layers
+        </button>
+      </div>
+      {layers && (
+        <div className="sheet glass">
+          <b>Base map</b>
+          <div className="bases">
+            {["county", "streets", "satellite"].map((b) => (
+              <button
+                key={b}
+                aria-pressed={base === b}
+                onClick={() => {
+                  setBase(b);
+                  warn(false);
+                }}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          {Object.entries(visible).map(([id, v], i) => (
+            <label key={id}>
+              <input
+                type="checkbox"
+                checked={v}
+                disabled={id === "labels" && base === "streets"}
+                onChange={() => show({ ...visible, [id]: !v })}
+              />
+              {
+                [
+                  "Census blocks",
+                  "Hospitals",
+                  "City labels",
+                  "County boundary",
+                ][i]
+              }
+            </label>
+          ))}
+          <p>Streets and satellite require internet.</p>
+        </div>
+      )}
+      <div className="zoom glass">
+        <button aria-label="Zoom in" onClick={() => map.current?.zoomIn()}>
+          +
+        </button>
+        <button aria-label="Zoom out" onClick={() => map.current?.zoomOut()}>
+          −
+        </button>
+        <button
+          title="Fit county"
+          aria-label="Fit county"
+          onClick={() => {
+            open("");
+            if (map.current) fit(map.current);
+          }}
+        >
+          ⌖
+        </button>
+        <button
+          aria-label="Full screen"
+          title="Full screen"
+          onClick={(e) => {
+            const el = e.currentTarget.closest("article")!;
+            if (document.fullscreenElement) document.exitFullscreen();
+            else if (el.requestFullscreen)
+              el.requestFullscreen().catch(() =>
+                el.classList.toggle("expanded"),
+              );
+            else el.classList.toggle("expanded");
+          }}
+        >
+          ⛶
+        </button>
+      </div>
+      {selected && (
+        <div className="inspect glass">
+          <button onClick={() => open("")} aria-label="Close hospital">
+            ×
+          </button>
+          <b>{selected.name}</b>
+          <p>
+            {selected.city} · CMS {selected.id}
+          </p>
+          <p>
+            {(impact[selected.id] || 0).toLocaleString("en-US")} residents
+            depend on this site alone within {radius} mi.
+          </p>
+          <button
+            className="dark"
+            onClick={() => {
+              change(selected.id === closed ? "" : selected.id);
+              open("");
+            }}
+          >
+            {selected.id === closed ? "Restore hospital" : "Simulate closure"}
+          </button>
+        </div>
+      )}
+      {error && base !== "county" && (
+        <button
+          className="tileError glass"
+          onClick={() => {
+            setBase("county");
+            warn(false);
+          }}
+        >
+          Tiles unavailable · Use county map
+        </button>
+      )}
+      {visible.blocks && (
+        <div className="legend glass">
+          <span>Within {radius} mi</span>
+          <span>Outside</span>
+          {closed && <span>Lost coverage</span>}
+        </div>
+      )}
+      <div className="credit">
+        US Census · CMS{" "}
+        {base === "streets" && (
+          <a href="https://www.openstreetmap.org/copyright">
+            © OpenStreetMap contributors
+          </a>
+        )}
+        {base === "satellite" && (
+          <a href="https://cloudless.eox.at">
+            EOxCloudless by EOX IT Services GmbH (Contains modified Copernicus
+            Sentinel data 2020)
+          </a>
+        )}
+      </div>
+    </article>
+  );
+}
